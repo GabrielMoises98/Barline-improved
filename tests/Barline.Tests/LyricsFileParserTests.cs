@@ -33,6 +33,60 @@ public class LyricsFileParserTests
           Couldn't look you in the eye
         """;
 
+    /// <summary>The same format with its word timings left in, as LRCLIB actually sends it.</summary>
+    private const string WithWords = """
+        version: '1.0'
+        lines:
+        - text: Don't you notice how
+          start_ms: 5130
+          end_ms: 7970
+          words:
+          - text: 'Don''t '
+            start_ms: 5130
+          - text: 'you '
+            start_ms: 5490
+          - text: 'notice '
+            start_ms: 5940
+          - text: how
+            start_ms: 7440
+        - text: through my heart
+          start_ms: 60650
+          words:
+          - text: 'through '
+            start_ms: 60650
+          - text: 'my '
+            start_ms: 61000
+          - text: heart
+            start_ms: 61400
+          end_ms: 63970
+        plain: |-
+          Don't you notice how
+        """;
+
+    [Fact]
+    public void Nested_words_stay_inside_their_line()
+    {
+        var document = LyricsFileParser.Parse(WithWords)!;
+
+        Assert.Equal(2, document.Lines.Count);
+        Assert.Equal("Don't you notice how", document.Lines[0].Text);
+        Assert.Equal("through my heart", document.Lines[1].Text);
+    }
+
+    [Fact]
+    public void Nested_words_become_the_lines_word_timing()
+    {
+        var document = LyricsFileParser.Parse(WithWords)!;
+
+        var words = document.Lines[0].Words!;
+        Assert.Equal(["Don't", "you", "notice", "how"], words.Select(w => w.Text));
+        Assert.Equal(TimeSpan.FromMilliseconds(5940), words[2].Start);
+
+        // A line field after the words still belongs to the line.
+        Assert.Equal(TimeSpan.FromMilliseconds(63970), document.Lines[1].End);
+        Assert.Equal(3, document.Lines[1].Words!.Count);
+    }
+
     [Fact]
     public void Lines_are_read_with_their_starts_and_ends()
     {

@@ -46,6 +46,61 @@ internal enum LyricsHoverBehavior
     Hide,
 }
 
+/// <summary>How one lyric line gives way to the next.</summary>
+internal enum LyricsFadeStyle
+{
+    /// <summary>The old line fades out, then the new one fades in.</summary>
+    Sequential,
+
+    /// <summary>The old line fades out while the new one fades in over it.</summary>
+    Crossfade,
+
+    /// <summary>
+    /// The new line rises in from below and comes into focus while the old one drifts
+    /// up, blurs and fades.
+    /// </summary>
+    Slide,
+}
+
+/// <summary>Where the visualizer bars sit in the widget.</summary>
+internal enum VisualizerPlacement
+{
+    /// <summary>In the fixed zone at the end of the widget, the shipped layout.</summary>
+    Fixed,
+
+    /// <summary>
+    /// Straight after whatever text is showing — the lyric, or the title and artist —
+    /// separated from it by <see cref="WidgetSettings.VisualizerGap"/>.
+    /// </summary>
+    AfterText,
+
+    /// <summary>
+    /// Spread across the whole widget, drawn behind the cover and the text.
+    /// </summary>
+    Behind,
+}
+
+/// <summary>Which end of the widget a row of bars behind it starts from.</summary>
+internal enum VisualizerAlignment
+{
+    Left,
+    Center,
+    Right,
+}
+
+/// <summary>Which way the bars grow from rest.</summary>
+internal enum VisualizerGrowth
+{
+    /// <summary>Out from the middle, both ways at once.</summary>
+    Center,
+
+    /// <summary>Up from a fixed bottom edge.</summary>
+    Up,
+
+    /// <summary>Down from a fixed top edge.</summary>
+    Down,
+}
+
 /// <summary>
 /// User settings, persisted as JSON. A plain mutable model: it is the shape of the
 /// file, and later the backing object for the settings window.
@@ -68,7 +123,7 @@ internal sealed class WidgetSettings
     /// <summary>Version 2 collapsed the two lyric appearances into one style.</summary>
     public const int CurrentVersion = 2;
 
-    public VisualizerColorMode VisualizerColor { get; set; } = VisualizerColorMode.Default;
+    public VisualizerColorMode VisualizerColor { get; set; } = VisualizerColorMode.AlbumArt;
 
     /// <summary>
     /// Color for <see cref="VisualizerColorMode.Custom"/>, as <c>#RRGGBB</c>.
@@ -89,11 +144,11 @@ internal sealed class WidgetSettings
     /// Whether to look up lyrics for what is playing.
     /// </summary>
     /// <remarks>
-    /// Off by default, and deliberately so. A lookup sends the track's title and
-    /// artist to a third-party service, which is not something the widget should
-    /// start doing without being asked.
+    /// On by default in this build, by the owner's choice. A lookup sends the track's
+    /// title and artist to lrclib.net, a third-party service; the shipped app left this
+    /// off so that never happened without being asked.
     /// </remarks>
-    public bool LyricsEnabled { get; set; }
+    public bool LyricsEnabled { get; set; } = true;
 
     /// <summary>
     /// The whole lyric style: where lyrics are shown, and how they look there.
@@ -109,7 +164,47 @@ internal sealed class WidgetSettings
     /// and sized, and it carries a surface, so a first look shows what the styling
     /// actually does rather than one line squeezed into the widget's slot.
     /// </remarks>
-    public LyricsAppearance LyricsStyle { get; set; } = LyricsAppearance.Default();
+    public LyricsAppearance LyricsStyle { get; set; } = StartingStyle();
+
+    /// <summary>
+    /// The lyric style a fresh install starts with: small lowercase lyrics in the widget,
+    /// with a glow taken from the album art.
+    /// </summary>
+    /// <remarks>
+    /// Built from the shipped default rather than written out whole, so any field this
+    /// does not mention keeps that default.
+    /// </remarks>
+    internal static LyricsAppearance StartingStyle()
+    {
+        var style = LyricsAppearance.Default();
+
+        style.Name = "Custom";
+        style.Display = LyricsDisplayMode.Inline;
+        style.Position = LyricsPanelPosition.AboveWidget;
+        style.CustomX = 50;
+        style.CustomY = 70;
+        style.PanelWidth = 260;
+        style.PanelHeight = 100;
+        style.FontFamily = "Segoe UI Variable Small";
+        style.FontSize = 12;
+        style.FontWeight = "Normal";
+        style.Lowercase = true;
+        style.Italic = false;
+        style.TextColor = "#FFFFFF";
+        style.TextColorFromArt = false;
+        style.EffectColorFromArt = true;
+        style.EffectPulse = false;
+        style.UnsungOpacity = 0.06;
+        style.Effect = LyricsEffect.Glow;
+        style.EffectRadius = 8;
+        style.EffectColor = string.Empty;
+        style.Background = LyricsBackground.None;
+        style.BackgroundColor = "#2C2C2C";
+        style.BackgroundOpacity = 0.72;
+        style.CornerRadius = 8;
+
+        return style;
+    }
 
     /// <summary>What the panel does when the pointer is over it.</summary>
     /// <remarks>
@@ -122,14 +217,150 @@ internal sealed class WidgetSettings
     /// Whether the panel lights each word as it is sung, or the whole line at once.
     /// </summary>
     /// <remarks>
-    /// Word timing is estimated from the line for almost every track, since virtually
-    /// no source carries it. The estimate is good but it is an estimate, and on a
-    /// track it fits badly the whole line at once is the calmer choice. Like the hover
-    /// behavior, it is a preference rather than a look, so presets leave it alone.
-    /// Off by default for that reason: a first impression should be the reliable
-    /// behavior, not the clever one that occasionally drifts.
+    /// LRCLIB's word-timed files give real per-word timing for most tracks; where a
+    /// track has none it is estimated from the line. Like the hover behavior, it is a
+    /// preference rather than a look, so presets leave it alone. On by default here.
     /// </remarks>
-    public bool LyricsWordByWord { get; set; }
+    public bool LyricsWordByWord { get; set; } = true;
+
+    /// <summary>
+    /// Whether a lyric in the widget shrinks, from the style's font size downward, until
+    /// the whole line fits in the space it has.
+    /// </summary>
+    public bool LyricsShrinkToFit { get; set; } = true;
+
+    /// <summary>
+    /// Shifts lyric timing, in milliseconds: positive shows lines and words later, to
+    /// make up for a player or audio device that reports its position early.
+    /// </summary>
+    public int LyricsOffsetMs { get; set; } = 0;
+
+    public const int MinLyricsOffsetMs = -2000;
+    public const int MaxLyricsOffsetMs = 2000;
+
+    /// <summary>
+    /// Whether a widget lyric of two or more words is split over two balanced lines
+    /// whenever two lines fit, rather than kept on one.
+    /// </summary>
+    public bool LyricsPreferTwoLines { get; set; } = true;
+
+    /// <summary>Whether a lyric fades out and the next one fades in when the line changes.</summary>
+    public bool LyricsFadeEnabled { get; set; } = true;
+
+    /// <summary>Whether the fade runs out-then-in or as a crossfade.</summary>
+    public LyricsFadeStyle LyricsFadeStyle { get; set; } = LyricsFadeStyle.Slide;
+
+    /// <summary>Length of the whole line change, out and back in, in milliseconds.</summary>
+    public int LyricsFadeMs { get; set; } = 500;
+
+    public const int DefaultLyricsFadeMs = 300;
+    public const int MinLyricsFadeMs = 50;
+    public const int MaxLyricsFadeMs = 1500;
+
+    /// <summary>
+    /// Whether the widget's contents gently float up and down, like they are hovering
+    /// over the taskbar.
+    /// </summary>
+    public bool WidgetFloat { get; set; } = true;
+
+    /// <summary>
+    /// Where the play controls appear on hover: their fixed spot at the end, or straight
+    /// after the title, the same gap away as bars that follow the text.
+    /// </summary>
+    public VisualizerPlacement ControlsPlacement { get; set; } = VisualizerPlacement.AfterText;
+
+    /// <summary>Color the play controls from the album cover rather than the theme.</summary>
+    public bool ControlsArtColor { get; set; } = true;
+
+    /// <summary>A soft glow around the song title and artist, in the cover's color.</summary>
+    public bool TitleGlow { get; set; } = true;
+
+    /// <summary>A soft glow around the album cover, in its own color.</summary>
+    public bool CoverGlow { get; set; } = true;
+
+    /// <summary>How far the title and cover glows spread, in logical pixels.</summary>
+    public int GlowSize { get; set; } = 14;
+
+    public const int DefaultGlowSize = 10;
+    public const int MinGlowSize = 2;
+    public const int MaxGlowSize = 30;
+
+    /// <summary>How strong the title and cover glows are, as a percentage.</summary>
+    public int GlowStrength { get; set; } = 65;
+
+    public const int DefaultGlowStrength = 40;
+    public const int MinGlowStrength = 5;
+    public const int MaxGlowStrength = 100;
+
+    /// <summary>Where the bars sit: their fixed zone, or straight after the text.</summary>
+    public VisualizerPlacement VisualizerPlacement { get; set; } = VisualizerPlacement.Behind;
+
+    /// <summary>
+    /// Space between the end of the text and the bars, in logical pixels, when they
+    /// follow the text.
+    /// </summary>
+    public int VisualizerGap { get; set; } = 10;
+
+    /// <summary>Width of each bar, in logical pixels.</summary>
+    public int VisualizerBarWidth { get; set; } = 10;
+
+    public const int DefaultVisualizerBarWidth = 3;
+    public const int MinVisualizerBarWidth = 1;
+    public const int MaxVisualizerBarWidth = 20;
+
+    /// <summary>Space between neighboring bars, in logical pixels.</summary>
+    public int VisualizerBarSpacing { get; set; } = 3;
+
+    public const int DefaultVisualizerBarSpacing = 3;
+    public const int MinVisualizerBarSpacing = 0;
+    public const int MaxVisualizerBarSpacing = 16;
+
+    /// <summary>How tall a bar gets at full level, in logical pixels.</summary>
+    public int VisualizerHeight { get; set; } = 40;
+
+    public const int DefaultVisualizerHeight = 18;
+    public const int MinVisualizerHeight = 8;
+    public const int MaxVisualizerHeight = 40;
+
+    /// <summary>How opaque the bars are, as a percentage.</summary>
+    public int VisualizerOpacity { get; set; } = 10;
+
+    public const int MinVisualizerOpacity = 10;
+    public const int MaxVisualizerOpacity = 100;
+
+    /// <summary>
+    /// How rounded the bar ends are, as a percentage of fully round: 0 is square.
+    /// </summary>
+    public int VisualizerCornerRadius { get; set; } = 0;
+
+    public const int MinVisualizerCornerRadius = 0;
+    public const int MaxVisualizerCornerRadius = 100;
+
+    /// <summary>
+    /// Behind the widget, size the row to the text: enough bars to reach the end of the
+    /// lyric or title, plus one, up to <see cref="VisualizerBarCount"/>.
+    /// </summary>
+    public bool VisualizerMatchText { get; set; } = true;
+
+    /// <summary>Where a row of bars behind the widget sits: from the left, middle or right.</summary>
+    public VisualizerAlignment VisualizerAlignment { get; set; } = VisualizerAlignment.Left;
+
+    /// <summary>
+    /// How strongly bar heights are spread apart, in tenths: 10 is none, 16 the default,
+    /// 30 strong.
+    /// </summary>
+    public int VisualizerContrast { get; set; } = 16;
+
+    public const int DefaultVisualizerContrast = 16;
+    public const int MinVisualizerContrast = 10;
+    public const int MaxVisualizerContrast = 30;
+
+    /// <summary>Which way the bars grow.</summary>
+    public VisualizerGrowth VisualizerGrowth { get; set; } = VisualizerGrowth.Up;
+
+    public const int DefaultVisualizerGap = 8;
+    public const int MinVisualizerGap = 0;
+    public const int MaxVisualizerGap = 48;
 
     /// <summary>
     /// The display whose taskbar the widget rides, or null to follow the primary.
@@ -179,27 +410,23 @@ internal sealed class WidgetSettings
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The ceiling is six for two independent reasons, either of which would set it
-    /// there alone. Visually, the bars divide a fixed width, so seven bars are 1.7px
-    /// wide and the tall neighboring ones visibly merge at 100% scaling — worse on
-    /// the light taskbar, where the bar color is translucent as well as thin.
+    /// Each bar adds its own width and spacing to the row, so the count is limited by
+    /// how long a row is useful rather than by any box it must fit.
     /// </para>
     /// <para>
-    /// Technically, a 1024-point FFT at 48kHz resolves 46.9Hz per bin, and the
-    /// lowest band spans 40Hz to <c>40 × 256^(1/n)</c>. At seven bands that upper
-    /// edge is 89.8Hz, which falls in the same bin the second band starts from, so
-    /// the lowest band becomes a strict subset of its neighbor and the two bottom
-    /// bars move as one.
+    /// Past about 24, the lowest bands are narrower than one bin of the 4096-point
+    /// transform. They read the amplitude at their own center frequency, interpolated
+    /// between bins, so they still differ, though they are estimates.
     /// </para>
     /// </remarks>
-    public const int MinBarCount = 4;
-    public const int MaxBarCount = 6;
+    public const int MinBarCount = 1;
+    public const int MaxBarCount = 64;
 
     /// <summary>
     /// How many bars the visualizer draws. Bars share a fixed width and ink budget,
     /// so this trades detail for thickness and never widens the widget.
     /// </summary>
-    public int VisualizerBarCount { get; set; } = DefaultBarCount;
+    public int VisualizerBarCount { get; set; } = 23;
 
     /// <summary>
     /// Whether anything here is a paid feature.
@@ -219,7 +446,7 @@ internal sealed class WidgetSettings
     /// </remarks>
     [JsonIgnore]
     public bool UsesPremium =>
-        VisualizerBarCount > MinBarCount
+        VisualizerBarCount > DefaultBarCount
         || VisualizerColor == VisualizerColorMode.AlbumArt
         || LyricsStyle.UsesPremium;
 
@@ -236,6 +463,25 @@ internal sealed class WidgetSettings
         MigrateLyricsStyle();
 
         VisualizerBarCount = Math.Clamp(VisualizerBarCount, MinBarCount, MaxBarCount);
+        LyricsFadeMs = Math.Clamp(LyricsFadeMs, MinLyricsFadeMs, MaxLyricsFadeMs);
+        LyricsOffsetMs = Math.Clamp(LyricsOffsetMs, MinLyricsOffsetMs, MaxLyricsOffsetMs);
+        VisualizerGap = Math.Clamp(VisualizerGap, MinVisualizerGap, MaxVisualizerGap);
+        VisualizerBarWidth = Math.Clamp(VisualizerBarWidth, MinVisualizerBarWidth, MaxVisualizerBarWidth);
+        VisualizerBarSpacing = Math.Clamp(VisualizerBarSpacing, MinVisualizerBarSpacing, MaxVisualizerBarSpacing);
+        VisualizerHeight = Math.Clamp(VisualizerHeight, MinVisualizerHeight, MaxVisualizerHeight);
+        VisualizerOpacity = Math.Clamp(VisualizerOpacity, MinVisualizerOpacity, MaxVisualizerOpacity);
+        GlowSize = Math.Clamp(GlowSize, MinGlowSize, MaxGlowSize);
+        GlowStrength = Math.Clamp(GlowStrength, MinGlowStrength, MaxGlowStrength);
+        VisualizerContrast = Math.Clamp(VisualizerContrast, MinVisualizerContrast, MaxVisualizerContrast);
+        VisualizerCornerRadius = Math.Clamp(VisualizerCornerRadius, MinVisualizerCornerRadius, MaxVisualizerCornerRadius);
+        if (!Enum.IsDefined(VisualizerGrowth)) VisualizerGrowth = VisualizerGrowth.Center;
+        if (!Enum.IsDefined(VisualizerAlignment)) VisualizerAlignment = VisualizerAlignment.Center;
+
+        if (!Enum.IsDefined(VisualizerPlacement)) VisualizerPlacement = VisualizerPlacement.Fixed;
+
+        // Only fixed and after-text mean anything for the controls.
+        if (ControlsPlacement != VisualizerPlacement.AfterText) ControlsPlacement = VisualizerPlacement.Fixed;
+        if (!Enum.IsDefined(LyricsFadeStyle)) LyricsFadeStyle = LyricsFadeStyle.Sequential;
 
         // A hand-edited or missing style block must not stop the widget starting.
         LyricsStyle = (LyricsStyle ?? new LyricsAppearance()).Normalize();

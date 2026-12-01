@@ -44,7 +44,7 @@ public class PremiumSettingsTests
         {
             Assert.True(PremiumSettings.Strip(settings, backup));
 
-            Assert.Equal(WidgetSettings.MinBarCount, settings.VisualizerBarCount);
+            Assert.Equal(WidgetSettings.DefaultBarCount, settings.VisualizerBarCount);
             Assert.Equal(VisualizerColorMode.Default, settings.VisualizerColor);
             Assert.Equal(LyricsEffect.None, settings.LyricsStyle.Effect);
             Assert.Equal(LyricsPanelPosition.AboveWidget, settings.LyricsStyle.Position);
@@ -152,7 +152,7 @@ public class PremiumSettingsTests
     public void Nothing_paid_means_nothing_written()
     {
         string backup = TempFile();
-        var settings = new WidgetSettings();
+        var settings = Free();
 
         Assert.False(PremiumSettings.Strip(settings, backup));
         Assert.False(File.Exists(backup));
@@ -167,15 +167,28 @@ public class PremiumSettingsTests
     }
 
     /// <summary>
-    /// A fresh install asks for nothing paid, which is what lets the guard in
+    /// The free floor asks for nothing paid, which is what lets the guard in
     /// <see cref="SettingsStore.Update"/> treat "something is paid now" as "this change
     /// introduced it".
     /// </summary>
+    /// <remarks>
+    /// Not a fresh install any more: this build starts on the owner's look, which uses
+    /// paid values. Source builds are always licensed, so that costs them nothing; a
+    /// Store build without the purchase is stripped back to this floor.
+    /// </remarks>
     [Fact]
-    public void Nothing_is_paid_by_default()
+    public void The_free_floor_asks_for_nothing_paid()
     {
-        Assert.False(new WidgetSettings().UsesPremium);
+        Assert.False(Free().UsesPremium);
     }
+
+    /// <summary>The values a build without the purchase is held to.</summary>
+    private static WidgetSettings Free() => new()
+    {
+        VisualizerBarCount = WidgetSettings.DefaultBarCount,
+        VisualizerColor = VisualizerColorMode.Default,
+        LyricsStyle = LyricsAppearance.Default(),
+    };
 
     [Fact]
     public void Each_paid_value_is_seen_on_its_own()
@@ -210,7 +223,7 @@ public class PremiumSettingsTests
     public void Stripping_what_a_change_introduced_restores_the_floor()
     {
         string backup = TempFile();
-        var settings = new WidgetSettings();
+        var settings = Free();
 
         try
         {
@@ -241,7 +254,7 @@ public class PremiumSettingsTests
     {
         Assert.False(new WidgetSettings
         {
-            VisualizerBarCount = WidgetSettings.MinBarCount,
+            VisualizerBarCount = WidgetSettings.DefaultBarCount,
             VisualizerColor = VisualizerColorMode.Custom,
             VisualizerEnabled = false,
             LyricsEnabled = true,

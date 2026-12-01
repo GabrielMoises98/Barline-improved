@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using Barline.Settings;
 
 namespace Barline.Ui;
 
@@ -26,34 +27,12 @@ internal sealed class Visualizer : FrameworkElement
     /// <summary>Bar count when nothing says otherwise — the shipped design.</summary>
     public const int DefaultBarCount = 4;
 
-    /// <summary>
-    /// Total bar area, in logical pixels, split between ink and gaps.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Both figures are held constant as the bar count changes, which is what keeps
-    /// every count looking like the same widget. The original four 3px bars with 3px
-    /// gaps give 12px of ink and 9px of gap; a wider count divides those same two
-    /// budgets more finely rather than growing.
-    /// </para>
-    /// <para>
-    /// Holding the width alone would be enough to stop the widget stretching, but it
-    /// would let more bars mean more ink, so a "detailed" visualizer would also read
-    /// as a heavier one. Fixing the ink too means changing the count changes the
-    /// detail and nothing else — the row keeps its weight against the taskbar, and
-    /// the bar color keeps the contrast it was corrected for.
-    /// </para>
-    /// </remarks>
-    private const double TotalBarInk = 12d;
-    private const double TotalBarGap = 9d;
+    /// <summary>Bar width and spacing when nothing says otherwise: the shipped 3px and 3px.</summary>
+    public const double DefaultBarWidth = 3d;
+    public const double DefaultBarGap = 3d;
 
-    /// <summary>
-    /// Resting height. Must stay comfortably above the bar width: with fully rounded
-    /// caps, a bar shorter than it is wide stops reading as a bar and turns into a
-    /// dot. Held constant across counts, so the resting row is always the same line.
-    /// </summary>
-    private const double MinBarHeight = 6d;
-    private const double MaxBarHeight = 18d;
+    /// <summary>Full height of a bar unless the settings say otherwise.</summary>
+    public const double DefaultMaxBarHeight = 18d;
 
     // Time constants, in seconds. Attack is quick enough to catch transients;
     // decay is slow enough that the motion reads as fluid rather than twitchy.
@@ -80,8 +59,8 @@ internal sealed class Visualizer : FrameworkElement
     {
         // Constant regardless of count: the bars divide a fixed budget rather than
         // extending past it, so the reserved zone never has to reflow.
-        Width = TotalWidth;   // 21px
-        Height = MaxBarHeight;
+        Width = RowWidth(DefaultBarCount, DefaultBarWidth, DefaultBarGap);   // 21px
+        Height = DefaultMaxBarHeight;
         IsHitTestVisible = false;
 
         Loaded += (_, _) => UpdateSubscription();
@@ -107,8 +86,8 @@ internal sealed class Visualizer : FrameworkElement
     }
 
     /// <summary>
-    /// How many bars are drawn. Bars share a fixed width and ink budget, so a higher
-    /// count means thinner bars in the same footprint rather than a wider widget.
+    /// How many bars are drawn. Each is <see cref="BarWidth"/> wide with
+    /// <see cref="BarGap"/> between them, so more bars make a longer row.
     /// </summary>
     /// <remarks>
     /// Levels already in flight are kept where they overlap, so changing the count
@@ -120,30 +99,161 @@ internal sealed class Visualizer : FrameworkElement
         get => _barCount;
         set
         {
+            value = Math.Max(1, value);
             if (_barCount == value) return;
 
             _barCount = value;
             _current = Resize(_current, value);
             _target = Resize(_target, value);
 
+            Width = RowWidth(value, _barWidth, _barGap);
+            InvalidateVisual();
+        }
+    }
+
+    private double _barWidth = DefaultBarWidth;
+    private double _barGap = DefaultBarGap;
+
+    /// <summary>Width of each bar, in logical pixels.</summary>
+    public double BarWidth
+    {
+        get => _barWidth;
+        set
+        {
+            value = Math.Clamp(value, 0.5d, 64d);
+            if (Math.Abs(_barWidth - value) < 0.001d) return;
+
+            _barWidth = value;
+            Width = RowWidth(_barCount, _barWidth, _barGap);
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Space between neighboring bars, in logical pixels.</summary>
+    public double BarGap
+    {
+        get => _barGap;
+        set
+        {
+            value = Math.Clamp(value, 0d, 64d);
+            if (Math.Abs(_barGap - value) < 0.001d) return;
+
+            _barGap = value;
+            Width = RowWidth(_barCount, _barWidth, _barGap);
+            InvalidateVisual();
+        }
+    }
+
+    private double _cornerRoundness = 1d;
+
+    /// <summary>
+    /// How rounded the bar ends are, 0..1: 0 is square, 1 is fully rounded.
+    /// </summary>
+    public double CornerRoundness
+    {
+        get => _cornerRoundness;
+        set
+        {
+            value = Math.Clamp(value, 0d, 1d);
+            if (Math.Abs(_cornerRoundness - value) < 0.001d) return;
+            _cornerRoundness = value;
             InvalidateVisual();
         }
     }
 
     /// <summary>
-    /// Bar width and gap for a given count, in logical pixels.
+    /// Draws one bar. Growing from the middle, both ends are rounded. Growing up or down,
+    /// the end it grows from is left square, so a bar sitting on an edge meets it flush
+    /// instead of looking clipped.
+    /// </summary>
+    private void DrawBar(DrawingContext dc, Brush brush, Rect rect, double radius)
+    {
+        if (radius <= 0.01d)
+        {
+            dc.DrawRectangle(brush, null, rect);
+            return;
+        }
+
+        if (_growth == VisualizerGrowth.Center)
+        {
+            dc.DrawRoundedRectangle(brush, null, rect, radius, radius);
+            return;
+        }
+
+        bool roundTop = _growth == VisualizerGrowth.Up;
+        var geometry = new StreamGeometry();
+        var size = new Size(radius, radius);
+
+        using (var g = geometry.Open())
+        {
+            if (roundTop)
+            {
+                g.BeginFigure(rect.BottomLeft, isFilled: true, isClosed: true);
+                g.LineTo(new Point(rect.Left, rect.Top + radius), true, false);
+                g.ArcTo(new Point(rect.Left + radius, rect.Top), size, 0, false, SweepDirection.Clockwise, true, false);
+                g.LineTo(new Point(rect.Right - radius, rect.Top), true, false);
+                g.ArcTo(new Point(rect.Right, rect.Top + radius), size, 0, false, SweepDirection.Clockwise, true, false);
+                g.LineTo(rect.BottomRight, true, false);
+            }
+            else
+            {
+                g.BeginFigure(rect.TopLeft, isFilled: true, isClosed: true);
+                g.LineTo(rect.TopRight, true, false);
+                g.LineTo(new Point(rect.Right, rect.Bottom - radius), true, false);
+                g.ArcTo(new Point(rect.Right - radius, rect.Bottom), size, 0, false, SweepDirection.Clockwise, true, false);
+                g.LineTo(new Point(rect.Left + radius, rect.Bottom), true, false);
+                g.ArcTo(new Point(rect.Left, rect.Bottom - radius), size, 0, false, SweepDirection.Clockwise, true, false);
+            }
+        }
+
+        geometry.Freeze();
+        dc.DrawGeometry(brush, null, geometry);
+    }
+
+    private VisualizerGrowth _growth = VisualizerGrowth.Center;
+
+    /// <summary>Which way the bars grow: out from the middle, up from the bottom, or down from the top.</summary>
+    public VisualizerGrowth Growth
+    {
+        get => _growth;
+        set
+        {
+            if (_growth == value) return;
+            _growth = value;
+            InvalidateVisual();
+        }
+    }
+
+    private double _maxBarHeight = DefaultMaxBarHeight;
+
+    /// <summary>How tall a bar gets at full level, in logical pixels.</summary>
+    public double MaxBarHeight
+    {
+        get => _maxBarHeight;
+        set
+        {
+            value = Math.Clamp(value, 4d, 64d);
+            if (Math.Abs(_maxBarHeight - value) < 0.001d) return;
+
+            _maxBarHeight = value;
+            Height = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>
+    /// Width of a row: every bar at its width, with a gap between each neighbor.
     /// </summary>
     /// <remarks>
-    /// A pure function of the count, and the whole of the sizing rule: both budgets
-    /// are fixed, so the count only decides how finely they are cut. Separated from
-    /// <see cref="OnRender"/> so the invariants it exists to hold — constant total
-    /// width, constant total ink — can be asserted directly.
+    /// The whole of the sizing rule. Nothing is fitted to a box or spread across a
+    /// space: the row is exactly as long as its bars and gaps make it, and the widget
+    /// places it from there.
     /// </remarks>
-    public static (double Width, double Gap) BarGeometry(int barCount) =>
-        (TotalBarInk / barCount, barCount > 1 ? TotalBarGap / (barCount - 1) : 0d);
-
-    /// <summary>Total width the bars occupy, whatever the count.</summary>
-    public static double TotalWidth => TotalBarInk + TotalBarGap;
+    public static double RowWidth(int barCount, double barWidth, double barGap)
+    {
+        barCount = Math.Max(1, barCount);
+        return (barCount * barWidth) + ((barCount - 1) * barGap);
+    }
 
     private static double[] Resize(double[] source, int length)
     {
@@ -256,7 +366,10 @@ internal sealed class Visualizer : FrameworkElement
     {
         for (int i = 0; i < BarCount; i++)
         {
-            double wave = Math.Sin(_elapsed * DecorativeRates[i] + DecorativePhases[i]);
+            // Past the table, cycle it with an offset so repeated bars do not move in step.
+            int slot = i % DecorativeRates.Length;
+            double extra = (i / DecorativeRates.Length) * 0.37d;
+            double wave = Math.Sin(_elapsed * (DecorativeRates[slot] + extra) + DecorativePhases[slot] + extra * 5d);
             // Bias upward so bars spend more time in the expressive upper range.
             _target[i] = 0.55d + 0.45d * wave;
         }
@@ -290,19 +403,37 @@ internal sealed class Visualizer : FrameworkElement
         var brush = BarBrush;
         if (brush is null) return;
 
-        // At the default four this is the original 3px bar with a 3px gap.
-        var (barWidth, barGap) = BarGeometry(_barCount);
+        double barWidth = _barWidth;
+        double barGap = _barGap;
+
+        // Hand-edited or not, the arrays must cover the count being drawn.
+        if (_current.Length < _barCount) return;
 
         double centerY = ActualHeight / 2d;
-        double radius = barWidth / 2d;   // fully rounded caps
+        // The style's share of a fully rounded cap: 1 is a pill, 0 a sharp rectangle.
+        double radius = barWidth / 2d * _cornerRoundness;
+
+        double startX = 0d;
+
+        // At rest a bar is a 2px sliver whatever its width, and from there it uses the
+        // whole height, as FluentFlyout's bars do. Tying the rest to the width made wide
+        // bars sit half-grown: 13px bars rested 13px tall and had 9px left to move. A
+        // short bar just rounds less, since DrawBar clamps its radius to half its height.
+        double rest = Math.Min(_maxBarHeight, 2d);
 
         for (int i = 0; i < _barCount; i++)
         {
-            double height = MinBarHeight + _current[i] * (MaxBarHeight - MinBarHeight);
-            double x = i * (barWidth + barGap);
+            double height = rest + _current[i] * (_maxBarHeight - rest);
+            double x = startX + (i * (barWidth + barGap));
 
-            var rect = new Rect(x, centerY - height / 2d, barWidth, height);
-            dc.DrawRoundedRectangle(brush, null, rect, radius, radius);
+            double top = Growth switch
+            {
+                VisualizerGrowth.Up => ActualHeight - height,
+                VisualizerGrowth.Down => 0d,
+                _ => centerY - (height / 2d),
+            };
+
+            DrawBar(dc, brush, new Rect(x, top, barWidth, height), Math.Min(radius, height / 2d));
         }
     }
 }

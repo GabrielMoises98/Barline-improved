@@ -54,16 +54,45 @@ internal static partial class LyricsFileParser
         TimeSpan? end = null;
         bool inLines = false;
 
+        // Each line can carry a nested "words:" sequence whose items look exactly like
+        // line items, only indented further. Telling them apart by indentation is what
+        // stops every word being read as a line of its own.
+        int lineIndent = -1;
+        int wordIndent = -1;
+        var words = new List<LyricWord>();
+        string? wordText = null;
+        TimeSpan? wordStart = null;
+        TimeSpan? ignored = null;
+
+        void FlushWord()
+        {
+            if (wordStart is { } from && !string.IsNullOrWhiteSpace(wordText))
+                words.Add(new LyricWord(from, wordText.Trim()));
+
+            wordText = null;
+            wordStart = null;
+            wordIndent = -1;
+        }
+
+        void FlushLine()
+        {
+            FlushWord();
+            Flush(lines, ref text, ref start, ref end, words);
+            words = [];
+        }
+
         foreach (string raw in yaml.TrimStart('﻿').Split('\n'))
         {
             string line = raw.TrimEnd('\r');
+            int indent = line.Length - line.TrimStart(' ').Length;
 
             // Top-level keys are unindented; "lines:" opens the sequence and any other
             // one closes it, so the plain-text block at the end is not read as lines.
             if (line.Length > 0 && !char.IsWhiteSpace(line[0]) && !line.StartsWith('-'))
             {
-                if (inLines) Flush(lines, ref text, ref start, ref end);
+                if (inLines) FlushLine();
                 inLines = line.StartsWith("lines:", StringComparison.Ordinal);
+                lineIndent = -1;
                 continue;
             }
 
@@ -71,17 +100,47 @@ internal static partial class LyricsFileParser
 
             if (ItemStart.Match(line) is { Success: true } item)
             {
-                // A new sequence item: whatever was being collected is complete.
-                Flush(lines, ref text, ref start, ref end);
-                Assign(item.Groups["key"].Value, item.Groups["value"].Value, ref text, ref start, ref end);
+                if (lineIndent < 0) lineIndent = indent;
+
+                string key = item.Groups["key"].Value;
+                string value = item.Groups["value"].Value;
+
+                if (indent <= lineIndent)
+                {
+                    // A new line: whatever was being collected is complete.
+                    FlushLine();
+                    Assign(key, value, ref text, ref start, ref end);
+                }
+                else
+                {
+                    // A word inside the current line.
+                    FlushWord();
+                    wordIndent = indent;
+                    Assign(key, value, ref wordText, ref wordStart, ref ignored);
+                }
+
                 continue;
             }
 
             if (ItemField.Match(line) is { Success: true } field)
-                Assign(field.Groups["key"].Value, field.Groups["value"].Value, ref text, ref start, ref end);
+            {
+                string key = field.Groups["key"].Value;
+                string value = field.Groups["value"].Value;
+
+                if (wordIndent >= 0 && indent > wordIndent)
+                {
+                    Assign(key, value, ref wordText, ref wordStart, ref ignored);
+                }
+                else
+                {
+                    // Back at line level, as a "words:" key or a field after them.
+                    FlushWord();
+                    Assign(key, value, ref text, ref start, ref end);
+                }
+            }
         }
 
-        Flush(lines, ref text, ref start, ref end);
+        FlushLine();
 
         if (lines.Count == 0) return null;
 
@@ -117,12 +176,21 @@ internal static partial class LyricsFileParser
         List<LyricLine> lines,
         ref string? text,
         ref TimeSpan? start,
-        ref TimeSpan? end)
+        ref TimeSpan? end,
+        List<LyricWord> words)
     {
         // A start is the one field a line cannot do without; the text may legitimately
         // be empty for an instrumental gap.
         if (start is { } from)
-            lines.Add(new LyricLine { Start = from, End = end, Text = text ?? string.Empty });
+        {
+            lines.Add(new LyricLine
+            {
+                Start = from,
+                End = end,
+                Text = text ?? string.Empty,
+                Words = words.Count > 0 ? words : null,
+            });
+        }
 
         text = null;
         start = null;

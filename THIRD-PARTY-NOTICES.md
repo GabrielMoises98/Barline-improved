@@ -72,3 +72,16 @@ Timed lyrics are fetched at runtime from [LRCLIB](https://lrclib.net), which pla
 its database in the public domain (CC0). No lyrics are bundled with the application;
 they are downloaded only when the lyrics feature is switched on, and cached locally.
 Lyrics remain the work of their respective authors and publishers.
+
+---
+
+## FluentFlyout
+
+The visualizer's spectrum math (`src/Barline/Audio/SpectrumProcessor.cs`) is adapted
+from FluentFlyout's taskbar visualizer: the 4096-point transform, the 40Hz–8kHz band
+layout, the loudest-bin-per-band level, the high-band boost and the dB window.
+
+Copyright (c) 2024-2026 The FluentFlyout Authors
+<https://github.com/unchihugo/FluentFlyout>
+
+Licensed under GPL-3.0-or-later, the same license as Barline; see [LICENSE](LICENSE).

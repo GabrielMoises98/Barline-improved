@@ -989,6 +989,110 @@
                 </Grid>
             </Border>
 
+            <!-- === Title and cover glow === -->
+
+            <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Title glow" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="A soft glow around the song title and artist, in the cover's color." />
+                        </StackPanel>
+                        <CheckBox x:Name="TitleGlowToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Cover glow" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="The album cover glows in its own color." />
+                        </StackPanel>
+                        <CheckBox x:Name="CoverGlowToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Glow size" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="How far the title and cover glows spread." />
+                        </StackPanel>
+
+                        <Slider x:Name="GlowSizeSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="GlowSizeText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Glow strength" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="How bright the title and cover glows are." />
+                        </StackPanel>
+
+                        <Slider x:Name="GlowStrengthSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="GlowStrengthText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- === Float === -->
+
+            <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource CardLabel}" Text="Float" />
+                        <TextBlock Style="{StaticResource CardDescription}"
+                                   Text="The widget gently bobs up and down, as if hovering over the taskbar." />
+                    </StackPanel>
+                    <CheckBox x:Name="FloatToggle" Grid.Column="1"
+                              Style="{StaticResource ToggleSwitch}" />
+                </Grid>
+            </Border>
+
             <!-- === Bar count === -->
 
             <Border Style="{StaticResource Card}" Margin="0,8,0,0">
@@ -1001,34 +1105,368 @@
                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
                         <TextBlock Style="{StaticResource CardLabel}" Text="Bars" />
                         <TextBlock Style="{StaticResource CardDescription}"
-                                   Text="They divide a fixed width, so more bars are thinner ones." />
+                                   Text="Each bar adds its width and spacing to the row." />
                     </StackPanel>
 
-                    <Border Grid.Column="1"
-                            Margin="16,0,0,0"
-                            CornerRadius="4"
-                            Padding="2"
-                            VerticalAlignment="Center"
-                            Background="{DynamicResource ControlAltFillBrush}"
-                            BorderBrush="{DynamicResource CardStrokeBrush}"
-                            BorderThickness="1"
-                            SnapsToDevicePixels="True">
-                        <UniformGrid Rows="1">
-                            <RadioButton x:Name="SimpleOption"
-                                         GroupName="BarCount"
-                                         Style="{StaticResource SegmentOption}"
-                                         Content="Simple" />
-                            <RadioButton x:Name="BalancedOption"
-                                         GroupName="BarCount"
-                                         Style="{StaticResource SegmentOption}"
-                                         Content="Balanced" />
-                            <RadioButton x:Name="DetailedOption"
-                                         GroupName="BarCount"
-                                         Style="{StaticResource SegmentOption}"
-                                         Content="Detailed" />
-                        </UniformGrid>
-                    </Border>
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0"
+                                Orientation="Horizontal" VerticalAlignment="Center">
+                        <Slider x:Name="BarCountSlider" Style="{StaticResource CardSlider}"
+                                VerticalAlignment="Center" />
+                        <TextBlock x:Name="BarCountText"
+                                   Width="36" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </StackPanel>
                 </Grid>
+            </Border>
+
+            <!-- === Media controls === -->
+
+            <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Media controls" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Where the play controls appear on hover. After text uses the same gap as the bars." />
+                        </StackPanel>
+
+                        <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                            <UniformGrid Rows="1">
+                                <RadioButton x:Name="ControlsFixedOption"
+                                             GroupName="ControlsPlacement"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Fixed" />
+                                <RadioButton x:Name="ControlsAfterTextOption"
+                                             GroupName="ControlsPlacement"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="After text" />
+                            </UniformGrid>
+                        </Border>
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Album art color" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Color the play controls from the cover instead of the theme." />
+                        </StackPanel>
+                        <CheckBox x:Name="ControlsArtToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- === Bar size === -->
+
+            <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Bar width" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="How wide each bar is, in pixels." />
+                        </StackPanel>
+
+                        <Slider x:Name="BarWidthSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BarWidthText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Spacing" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Space between bars, in pixels. The row is as long as bars and spacing add up to." />
+                        </StackPanel>
+
+                        <Slider x:Name="BarSpacingSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BarSpacingText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Height" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="How tall a bar gets at full volume." />
+                        </StackPanel>
+
+                        <Slider x:Name="BarHeightSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BarHeightText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Corner radius" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="From square to fully rounded ends." />
+                        </StackPanel>
+
+                        <Slider x:Name="BarRadiusSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BarRadiusText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Contrast" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="How far apart bar heights spread. Higher makes quiet bars shorter next to loud ones." />
+                        </StackPanel>
+
+                        <Slider x:Name="BarContrastSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BarContrastText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Opacity" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Lower it to keep bars behind the text from competing with it." />
+                        </StackPanel>
+
+                        <Slider x:Name="BarOpacitySlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BarOpacityText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Grow" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Up from the bottom, out from the middle, or down from the top." />
+                        </StackPanel>
+
+                        <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                            <UniformGrid Rows="1">
+                                <RadioButton x:Name="GrowUpOption"
+                                             GroupName="BarGrowth"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Up" />
+                                <RadioButton x:Name="GrowCenterOption"
+                                             GroupName="BarGrowth"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Center" />
+                                <RadioButton x:Name="GrowDownOption"
+                                             GroupName="BarGrowth"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Down" />
+                            </UniformGrid>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- === Bar position === -->
+
+            <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Bar position" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="In their own spot, right after the lyric or title, or spread behind everything." />
+                        </StackPanel>
+
+                        <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                            <UniformGrid Rows="1">
+                                <RadioButton x:Name="BarsFixedOption"
+                                             GroupName="BarPlacement"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Fixed" />
+                                <RadioButton x:Name="BarsAfterTextOption"
+                                             GroupName="BarPlacement"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="After text" />
+                                <RadioButton x:Name="BarsBehindOption"
+                                             GroupName="BarPlacement"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Behind" />
+                            </UniformGrid>
+                        </Border>
+                    </Grid>
+
+                    <StackPanel x:Name="BarAlignRow" Visibility="Collapsed">
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Anchor" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="Which end of the widget the row starts from." />
+                            </StackPanel>
+
+                            <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                                <UniformGrid Rows="1">
+                                    <RadioButton x:Name="AlignLeftOption"
+                                                 GroupName="BarAlignment"
+                                                 Style="{StaticResource SegmentOption}"
+                                                 Content="Left" />
+                                    <RadioButton x:Name="AlignCenterOption"
+                                                 GroupName="BarAlignment"
+                                                 Style="{StaticResource SegmentOption}"
+                                                 Content="Center" />
+                                    <RadioButton x:Name="AlignRightOption"
+                                                 GroupName="BarAlignment"
+                                                 Style="{StaticResource SegmentOption}"
+                                                 Content="Right" />
+                                </UniformGrid>
+                            </Border>
+                        </Grid>
+
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Match the text" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="Only as many bars as reach the end of the text, plus one. The bar count is the most it uses." />
+                            </StackPanel>
+                            <CheckBox x:Name="MatchTextToggle" Grid.Column="1"
+                                      Style="{StaticResource ToggleSwitch}" />
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel x:Name="BarGapRow" Visibility="Collapsed">
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Gap" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="Space between the end of the text and the bars." />
+                            </StackPanel>
+
+                            <Slider x:Name="BarGapSlider" Grid.Column="1" Margin="16,0,0,0"
+                                    Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="BarGapText" Grid.Column="2"
+                                       Width="36" Margin="10,0,0,0"
+                                       TextAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="11"
+                                       FontFamily="Cascadia Mono, Consolas, monospace"
+                                       Foreground="{DynamicResource TextTertiaryBrush}" />
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
             </Border>
 
             <!-- === Bar color === -->
@@ -1254,6 +1692,179 @@
                 </Grid>
             </Border>
 
+            <!-- How a line change looks, wherever the lyrics are. Preferences rather
+                 than style, so presets leave them alone. -->
+            <Border x:Name="LyricsMotionCard"
+                    Style="{StaticResource Card}"
+                    Margin="0,8,0,0"
+                    Visibility="Collapsed">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Fade between lines" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="The old line fades out and the new one fades in." />
+                        </StackPanel>
+                        <CheckBox x:Name="LyricsFadeToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
+
+                    <StackPanel x:Name="LyricsFadeDurationRow">
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Fade style" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="One after the other, blended, or sliding up through a blur." />
+                            </StackPanel>
+
+                            <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                                <UniformGrid Rows="1">
+                                    <RadioButton x:Name="FadeSequentialOption"
+                                                 GroupName="LyricsFadeStyle"
+                                                 Style="{StaticResource SegmentOption}"
+                                                 Content="Out, then in" />
+                                    <RadioButton x:Name="FadeCrossOption"
+                                                 GroupName="LyricsFadeStyle"
+                                                 Style="{StaticResource SegmentOption}"
+                                                 Content="Crossfade" />
+                                    <RadioButton x:Name="FadeSlideOption"
+                                                 GroupName="LyricsFadeStyle"
+                                                 Style="{StaticResource SegmentOption}"
+                                                 Content="Slide" />
+                                </UniformGrid>
+                            </Border>
+                        </Grid>
+
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Fade length" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="Out and back in, in milliseconds." />
+                            </StackPanel>
+
+                            <Slider x:Name="LyricsFadeSlider" Grid.Column="1" Margin="16,0,0,0"
+                                    Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="LyricsFadeText" Grid.Column="2"
+                                       Width="52" Margin="10,0,0,0"
+                                       TextAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="11"
+                                       FontFamily="Cascadia Mono, Consolas, monospace"
+                                       Foreground="{DynamicResource TextTertiaryBrush}" />
+                        </Grid>
+                    </StackPanel>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Timing offset" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="If lyrics run ahead of the song, move this right; if they lag, move it left." />
+                        </StackPanel>
+
+                        <Slider x:Name="LyricsOffsetSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="LyricsOffsetText" Grid.Column="2"
+                                   Width="60" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <!-- Widget only: the panel has its own size to wrap into. -->
+                    <StackPanel x:Name="LyricsShrinkRow">
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Shrink to fit" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="Long lines get smaller so the whole line fits. Your font size is the largest it goes." />
+                            </StackPanel>
+                            <CheckBox x:Name="LyricsShrinkToggle" Grid.Column="1"
+                                      Style="{StaticResource ToggleSwitch}" />
+                        </Grid>
+
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Prefer two lines" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="Split each line over two balanced lines when they fit. With shrink to fit, the text gets small enough for two." />
+                            </StackPanel>
+                            <CheckBox x:Name="LyricsTwoLinesToggle" Grid.Column="1"
+                                      Style="{StaticResource ToggleSwitch}" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Applies to the widget and the panel alike. -->
+                    <StackPanel x:Name="LyricsHighlightRow">
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Show as" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="Light up each word as it is sung, or show the whole phrase at once." />
+                            </StackPanel>
+
+                            <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                                <UniformGrid Rows="1">
+                                    <RadioButton x:Name="WordByWordOption"
+                                                 GroupName="LyricsHighlight"
+                                                 Style="{StaticResource SegmentOption}"
+                                                 Content="Word" />
+                                    <RadioButton x:Name="LineAtATimeOption"
+                                                 GroupName="LyricsHighlight"
+                                                 Style="{StaticResource SegmentOption}"
+                                                 Content="Phrase" />
+                                </UniformGrid>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Everything that only means something for a panel, in one place — the
                  anchor and size, which a preset saves, and the highlight and hover
                  behavior, which it deliberately does not. Grouping by what a setting
@@ -1377,34 +1988,6 @@
                                        FontFamily="Cascadia Mono, Consolas, monospace"
                                        Foreground="{DynamicResource TextTertiaryBrush}" />
                         </StackPanel>
-                    </Grid>
-
-                    <Border Style="{StaticResource RowDivider}" />
-
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource CardLabel}" Text="Highlight" />
-                            <TextBlock Style="{StaticResource CardDescription}"
-                                       Text="Light up each word, or the whole line. Not saved with the style." />
-                        </StackPanel>
-
-                        <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
-                            <UniformGrid Rows="1">
-                                <RadioButton x:Name="WordByWordOption"
-                                             GroupName="LyricsHighlight"
-                                             Style="{StaticResource SegmentOption}"
-                                             Content="Word" />
-                                <RadioButton x:Name="LineAtATimeOption"
-                                             GroupName="LyricsHighlight"
-                                             Style="{StaticResource SegmentOption}"
-                                             Content="Line" />
-                            </UniformGrid>
-                        </Border>
                     </Grid>
 
                     <Border Style="{StaticResource RowDivider}" />
@@ -1552,6 +2135,22 @@
 
                     <Border Style="{StaticResource RowDivider}" />
 
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Text from album art" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Color the lyrics from the cover. The color above is used when there is no cover." />
+                        </StackPanel>
+                        <CheckBox x:Name="TextFromArtToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource RowDivider}" />
+
                     <!-- Unsung opacity and casing -->
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -1662,6 +2261,40 @@
                                    FontFamily="Cascadia Mono, Consolas, monospace"
                                    Foreground="{DynamicResource TextTertiaryBrush}" />
                     </Grid>
+
+                    <StackPanel x:Name="GlowFromArtRow">
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Glow from album art" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="Color the glow from the cover instead of the text color." />
+                            </StackPanel>
+                            <CheckBox x:Name="GlowFromArtToggle" Grid.Column="1"
+                                      Style="{StaticResource ToggleSwitch}" />
+                        </Grid>
+
+                        <Border Style="{StaticResource RowDivider}" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardLabel}" Text="Pulse with the beat" />
+                                <TextBlock Style="{StaticResource CardDescription}"
+                                           Text="The glow swells and brightens with the bass." />
+                            </StackPanel>
+                            <CheckBox x:Name="GlowPulseToggle" Grid.Column="1"
+                                      Style="{StaticResource ToggleSwitch}" />
+                        </Grid>
+                    </StackPanel>
 
                     <!-- Panel-only surface settings -->
                     <StackPanel x:Name="SurfaceSettings">

@@ -1,3 +1,8 @@
+// The band math in this file is adapted from FluentFlyout's taskbar visualizer
+// (FluentFlyoutWPF/Classes/Visualizer.cs, ProcessFftData), Copyright (c) 2024-2026
+// The FluentFlyout Authors, licensed GPL-3.0-or-later:
+// https://github.com/unchihugo/FluentFlyout
+
 using System.Diagnostics;
 using NAudio.Dsp;
 using Barline.Diagnostics;
@@ -6,69 +11,46 @@ using Barline.Settings;
 namespace Barline.Audio;
 
 /// <summary>
-/// Turns a stream of mono samples into a small number of perceptually spaced band
-/// levels suitable for driving the visualizer.
+/// Turns a stream of mono samples into a small number of band levels for the
+/// visualizer, using FluentFlyout's spectrum math.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Bands are log-spaced because pitch is perceived logarithmically; four linear
-/// slices of a 24 kHz range would put three of them in territory music barely
-/// occupies, and the bars would sit still.
+/// A 4096-point transform (about 85ms at 48kHz) with a Hamming window, split into
+/// log-spaced bands from 40Hz to 8kHz. Each band takes the loudest bin in it rather
+/// than the average, so a single strong note moves its bar fully. Higher bands are
+/// boosted linearly (up to 76x at the top) to make up for music having far less
+/// energy up there. Bars are then measured against the loudest band rather than a fixed
+/// window, with a contrast curve, so a long row does not sit at one height.
 /// </para>
 /// <para>
-/// Levels are mapped through decibels rather than raw amplitude. Linear amplitude
-/// is dominated by bass to the point where the upper bars never move.
+/// The transform is recomputed on every block of samples over a sliding window,
+/// rather than once per filled window as FluentFlyout does, so the bars update at
+/// the capture rate. Smoothing is left to the visualizer.
 /// </para>
 /// </remarks>
 internal sealed class SpectrumProcessor
 {
-    /// <summary>1024 samples ≈ 21ms at 48kHz — responsive without being jittery.</summary>
-    internal const int FftSize = 1024;
-    private const int FftOrder = 10;   // 2^10 == FftSize
+    /// <summary>4096 samples: fine enough that even 24 bands each get bins of their own.</summary>
+    internal const int FftSize = 4096;
+    private const int FftOrder = 12;   // 2^12 == FftSize
+
+    /// <summary>Span the bars cover, as in FluentFlyout.</summary>
+    internal const double LowestHz = 40d;
+    internal const double HighestHz = 8000d;
 
     /// <summary>
-    /// Span the bars cover. Below 40Hz is mostly rumble the speakers cannot
-    /// reproduce; above ~10kHz there is rarely enough energy to move a bar.
+    /// The silence floor: anything quieter shows no bar. FluentFlyout's default
+    /// sensitivity. Above it, levels are measured against the loudest band (see
+    /// <see cref="MapLevels"/>) rather than a fixed ceiling.
     /// </summary>
-    private const double LowestHz = 40d;
-    private const double HighestHz = 10240d;
+    internal const double FloorDb = -50d;
 
-    /// <summary>Width of the covered span, in octaves — exactly 8.</summary>
-    private const double TotalOctaves = 8d;
-
-    /// <summary>
-    /// Where each band's dB window sits, as a function of its center frequency in
-    /// octaves above <see cref="LowestHz"/>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Every band gets its own floor and ceiling rather than sharing one window with
-    /// a gain multiplier. Measured against real music the bands sit about 30dB apart
-    /// — bass around -28dBFS, treble around -58dBFS — so a shared window pinned the
-    /// bass bar near 0.7 with only ~4dB of visible swing while the treble bar
-    /// repeatedly bottomed out at zero.
-    /// </para>
-    /// <para>
-    /// These four constants are a least-squares fit through the four windows that
-    /// were originally measured by hand, which is what lets the band count vary at
-    /// all: a table only describes the count it was measured for. The fit
-    /// reproduces the measured windows to within 2dB — a tenth of a window, and
-    /// only at one band's floor — so the default four bars behave as before.
-    /// </para>
-    /// <para>
-    /// It generalizes to other counts because <see cref="Compute"/> takes the RMS
-    /// across a band's bins, which is average power per bin — a spectral density,
-    /// not a total. Narrowing a band therefore does not systematically lower its
-    /// level, so the same trend line holds however finely the span is cut.
-    /// </para>
-    /// </remarks>
-    private const double FloorDbAtLowest = -37.5d;
-    private const double FloorDbPerOctave = -4.5d;
-    private const double CeilingDbAtLowest = -18.3d;
-    private const double CeilingDbPerOctave = -4.3d;
+    /// <summary>Gain added per band across the span: the top band gets 1 + 75.</summary>
+    private const double HighBandBoost = 75d;
 
     private readonly float[] _buffer = new float[FftSize];
-    private readonly float[] _hann = new float[FftSize];
+    private readonly float[] _window = new float[FftSize];
     private readonly Complex[] _fft = new Complex[FftSize];
     private readonly object _gate = new();
 
@@ -77,23 +59,106 @@ internal sealed class SpectrumProcessor
     private double[] _decibels;
     private int _bandCount;
 
-    internal readonly record struct Band(double LowHz, double HighHz, double FloorDb, double CeilingDb);
+    internal readonly record struct Band(double LowHz, double HighHz, double Boost);
 
     // Tuning aid: band levels are only meaningful against real music, so the raw
     // dB and mapped level are sampled periodically when BARLINE_DEBUG is on.
     private readonly Stopwatch _logThrottle = Stopwatch.StartNew();
 
+    // ---- Auto-level ----------------------------------------------------------
+
+    /// <summary>
+    /// How far below the loudest band a bar still shows, in dB. Narrower than the fixed
+    /// 50dB window it replaces, which is what spreads the bars apart.
+    /// </summary>
+    internal const double LevelRangeDb = 30d;
+
+    /// <summary>
+    /// The lowest the reference may sink to. Stops a quiet passage, or the tail of a
+    /// fade-out, being stretched until its noise fills every bar.
+    /// </summary>
+    internal const double MinReferenceDb = -32d;
+
+    /// <summary>How fast the reference sinks after the loudest moment passes, in dB per second.</summary>
+    private const double ReferenceFallDbPerSecond = 6d;
+
+    /// <summary>
+    /// The power each level is raised to after scaling. Above 1, so tall bars stay tall
+    /// while the middle is pulled down, which is where neighbouring bars were landing.
+    /// </summary>
+    internal const double DefaultContrast = 1.6d;
+
+    private double _contrast = DefaultContrast;
+
+    /// <summary>The contrast power, from 1 (none) upward. Set from the settings.</summary>
+    public double Contrast
+    {
+        get => Volatile.Read(ref _contrast);
+        set => Volatile.Write(ref _contrast, Math.Clamp(value, 1d, 4d));
+    }
+
+    private double _referenceDb = MinReferenceDb;
+    private readonly Stopwatch _referenceClock = Stopwatch.StartNew();
+
+    /// <summary>
+    /// Turns the bands' dB into bar levels against the loudest band, rather than a fixed
+    /// window.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With a fixed window and many bars, neighbouring bands carry nearly the same
+    /// energy and the boosted upper ones crowd the top together, so the bars sat at
+    /// roughly one height. Measured against the loudest band instead, the loudest is
+    /// near full and the rest fall away from it in proportion, whatever the volume.
+    /// </para>
+    /// <para>
+    /// The reference jumps up to a louder moment at once and sinks slowly after it, so
+    /// a single hit does not flatten the bars around it and a quiet verse after a loud
+    /// chorus is brought back up over a few seconds. Anything below FluentFlyout's
+    /// -50dB floor is still silence and shows nothing.
+    /// </para>
+    /// </remarks>
+    private void MapLevels()
+    {
+        double elapsed = _referenceClock.Elapsed.TotalSeconds;
+        _referenceClock.Restart();
+        elapsed = Math.Clamp(elapsed, 0d, 0.5d);
+
+        double loudest = double.MinValue;
+        for (int b = 0; b < _bandCount; b++)
+            loudest = Math.Max(loudest, _decibels[b]);
+
+        _referenceDb = Math.Max(
+            Math.Max(loudest, _referenceDb - (ReferenceFallDbPerSecond * elapsed)),
+            MinReferenceDb);
+
+        double bottom = _referenceDb - LevelRangeDb;
+        double contrast = Contrast;
+
+        for (int b = 0; b < _bandCount; b++)
+        {
+            double db = _decibels[b];
+
+            if (db <= FloorDb)
+            {
+                _bands[b] = 0d;
+                continue;
+            }
+
+            double level = Math.Clamp((db - bottom) / LevelRangeDb, 0d, 1d);
+            _bands[b] = Math.Pow(level, contrast);
+        }
+    }
+
     public SpectrumProcessor(int bandCount = WidgetSettings.DefaultBarCount)
     {
-        // Hann window: without it, the discontinuity at the frame edges smears
-        // energy across every bin and the bands all move together.
         for (int i = 0; i < FftSize; i++)
-            _hann[i] = (float)(0.5d * (1d - Math.Cos(2d * Math.PI * i / (FftSize - 1))));
+            _window[i] = (float)FastFourierTransform.HammingWindow(i, FftSize);
 
-        _bandCount = bandCount;
-        _plan = BuildPlan(bandCount);
-        _bands = new double[bandCount];
-        _decibels = new double[bandCount];
+        _bandCount = Math.Max(1, bandCount);
+        _plan = BuildPlan(_bandCount);
+        _bands = new double[_bandCount];
+        _decibels = new double[_bandCount];
     }
 
     /// <summary>
@@ -105,6 +170,8 @@ internal sealed class SpectrumProcessor
         get { lock (_gate) return _bandCount; }
         set
         {
+            value = Math.Max(1, value);
+
             lock (_gate)
             {
                 if (_bandCount == value) return;
@@ -118,32 +185,43 @@ internal sealed class SpectrumProcessor
     }
 
     /// <summary>
-    /// Divides the covered span into equal slices in octaves, and gives each one a
-    /// dB window from the fitted trend.
+    /// Log-spaced bands from <see cref="LowestHz"/> to <see cref="HighestHz"/>, each
+    /// with its share of the high-band boost.
     /// </summary>
-    /// <remarks>
-    /// Equal in octaves rather than in hertz because pitch is perceived
-    /// logarithmically; linear slices would put all but the first in territory music
-    /// barely occupies, and those bars would sit still.
-    /// </remarks>
     internal static Band[] BuildPlan(int bandCount)
     {
+        bandCount = Math.Max(1, bandCount);
         var plan = new Band[bandCount];
+        double ratio = HighestHz / LowestHz;
 
         for (int b = 0; b < bandCount; b++)
         {
-            double lowHz = LowestHz * Math.Pow(2d, TotalOctaves * b / bandCount);
-            double highHz = LowestHz * Math.Pow(2d, TotalOctaves * (b + 1) / bandCount);
-            double centerOctave = TotalOctaves * (b + 0.5d) / bandCount;
+            double lowHz = LowestHz * Math.Pow(ratio, (double)b / bandCount);
+            double highHz = LowestHz * Math.Pow(ratio, (double)(b + 1) / bandCount);
+            double boost = 1d + ((double)b / bandCount * HighBandBoost);
 
-            plan[b] = new Band(
-                lowHz,
-                highHz,
-                FloorDbAtLowest + (FloorDbPerOctave * centerOctave),
-                CeilingDbAtLowest + (CeilingDbPerOctave * centerOctave));
+            plan[b] = new Band(lowHz, highHz, boost);
         }
 
         return plan;
+    }
+
+    /// <summary>
+    /// The bins a band reads, as FluentFlyout picks them: from its low edge up to but
+    /// not including its high edge, and always at least one.
+    /// </summary>
+    internal static (int Start, int End) BinsFor(Band band, int sampleRate)
+    {
+        double binHz = (double)sampleRate / FftSize;
+
+        int start = (int)(band.LowHz / binHz);
+        int end = (int)(band.HighHz / binHz);
+
+        if (end <= start) end = start + 1;
+        if (end >= FftSize / 2) end = (FftSize / 2) - 1;
+        if (start >= end) start = end - 1;
+
+        return (start, end);
     }
 
     /// <summary>Appends mono samples and recomputes the bands.</summary>
@@ -162,46 +240,57 @@ internal sealed class SpectrumProcessor
         Compute(sampleRate);
     }
 
+    private double Amplitude(int bin)
+    {
+        double re = _fft[bin].X;
+        double im = _fft[bin].Y;
+        return Math.Sqrt((re * re) + (im * im));
+    }
+
     private void Compute(int sampleRate)
     {
         for (int i = 0; i < FftSize; i++)
         {
-            _fft[i].X = _buffer[i] * _hann[i];
+            _fft[i].X = _buffer[i] * _window[i];
             _fft[i].Y = 0f;
         }
 
         FastFourierTransform.FFT(true, FftOrder, _fft);
 
-        double binHz = (double)sampleRate / FftSize;
-        int nyquistBin = FftSize / 2;
-
         lock (_gate)
         {
             for (int b = 0; b < _bandCount; b++)
             {
-                var (lowHz, highHz, floorDb, ceilingDb) = _plan[b];
+                var band = _plan[b];
+                var (start, end) = BinsFor(band, sampleRate);
 
-                int lowBin = Math.Max(1, (int)(lowHz / binHz));
-                int highBin = Math.Min(nyquistBin - 1, (int)(highHz / binHz));
-                if (highBin < lowBin) highBin = lowBin;
+                double peak = 0d;
+                double binHz = (double)sampleRate / FftSize;
 
-                // RMS across the band, so a band's level reflects its total energy
-                // rather than whichever single bin happens to spike.
-                double sum = 0d;
-                for (int i = lowBin; i <= highBin; i++)
+                if (band.HighHz - band.LowHz < binHz)
                 {
-                    double re = _fft[i].X;
-                    double im = _fft[i].Y;
-                    sum += (re * re) + (im * im);
+                    // Narrower than a bin, which happens to the lowest bands at high bar
+                    // counts. Neighbors would all read the same bin and move as one, so
+                    // read the amplitude at the band's own center instead, between the
+                    // two bins either side of it. Never bin 0, which is DC, not sound.
+                    double position = Math.Clamp(Math.Sqrt(band.LowHz * band.HighHz) / binHz, 1d, (FftSize / 2) - 2d);
+                    int below = (int)position;
+                    double fraction = position - below;
+
+                    peak = (Amplitude(below) * (1d - fraction)) + (Amplitude(below + 1) * fraction);
+                }
+                else
+                {
+                    // The loudest bin, not the average: one strong note fills its bar.
+                    for (int i = start; i < end; i++)
+                        peak = Math.Max(peak, Amplitude(i));
                 }
 
-                double rms = Math.Sqrt(sum / (highBin - lowBin + 1));
-                double db = 20d * Math.Log10(rms + 1e-12d);
-
-                double level = (db - floorDb) / (ceilingDb - floorDb);
-                _decibels[b] = db;
-                _bands[b] = Math.Clamp(level, 0d, 1d);
+                peak = Math.Max(peak * band.Boost, 0.001d);
+                _decibels[b] = 20d * Math.Log10(peak);
             }
+
+            MapLevels();
 
             if (_logThrottle.ElapsedMilliseconds >= 400)
             {
@@ -224,12 +313,19 @@ internal sealed class SpectrumProcessor
         }
     }
 
+    /// <summary>The most recent band levels in decibels, before scaling. For tests.</summary>
+    internal double[] Decibels()
+    {
+        lock (_gate) return (double[])_decibels.Clone();
+    }
+
     public void Reset()
     {
         lock (_gate)
         {
             Array.Clear(_bands);
             Array.Clear(_buffer);
+            _referenceDb = MinReferenceDb;
         }
     }
 }

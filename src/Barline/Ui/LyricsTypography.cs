@@ -17,8 +17,17 @@ namespace Barline.Ui;
 /// </remarks>
 internal static class LyricsTypography
 {
+    /// <summary>
+    /// The current album art's color, made readable against the taskbar, or null when
+    /// nothing with art is playing. Set by the widget whenever the art changes; the
+    /// widget and the panel run on the same thread and read it when they restyle.
+    /// </summary>
+    public static Color? ArtColor { get; set; }
+
     public static Color TextColor(LyricsAppearance appearance) =>
-        Parse(appearance.TextColor, Colors.White);
+        appearance.TextColorFromArt && ArtColor is { } art
+            ? art
+            : Parse(appearance.TextColor, Colors.White);
 
     /// <summary>The text color at the opacity an unsung word is drawn with.</summary>
     public static Color UnsungColor(LyricsAppearance appearance)
@@ -33,7 +42,9 @@ internal static class LyricsTypography
     }
 
     public static Color EffectColor(LyricsAppearance appearance) =>
-        string.IsNullOrWhiteSpace(appearance.EffectColor)
+        appearance.EffectColorFromArt && ArtColor is { } art
+            ? art
+            : string.IsNullOrWhiteSpace(appearance.EffectColor)
             ? TextColor(appearance)
             : Parse(appearance.EffectColor, TextColor(appearance));
 
@@ -77,6 +88,52 @@ internal static class LyricsTypography
         },
         _ => null,
     };
+
+    /// <summary>
+    /// Sets a glow layer for a beat level: bigger and brighter as the bass hits, smaller
+    /// and dimmer between hits. Null puts it back to the style's own steady glow.
+    /// </summary>
+    public static void Pulse(UIElement halo, LyricsAppearance appearance, double? level)
+    {
+        double radius = Math.Max(1d, appearance.EffectRadius);
+
+        if (halo.Effect is BlurEffect blur)
+            blur.Radius = level is { } l ? Math.Max(1d, radius * (0.6d + (0.9d * l))) : radius;
+
+        halo.Opacity = level is { } v ? 0.45d + (0.55d * v) : 1d;
+    }
+
+    /// <summary>
+    /// How long a word takes to go from unsung to sung once it starts. Short, so a word
+    /// is lit while it is being sung rather than only as the next one begins.
+    /// </summary>
+    public static readonly TimeSpan WordLightUp = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// How far ahead of a line's start to switch to it: long enough for its fade to have
+    /// finished as it begins, so the first word is on screen when it is sung instead of
+    /// arriving mid-word. The previous line's last word gives way to it if they overlap.
+    /// </summary>
+    /// <remarks>
+    /// The whole fade for every style: out-then-in shows the new line only for its second
+    /// half, and a crossfade or slide is only fully in at the end. A small margin on top
+    /// covers the widget checking for a new line ten times a second.
+    /// </remarks>
+    public static TimeSpan LineLead(Settings.WidgetSettings settings) =>
+        TimeSpan.FromMilliseconds((settings.LyricsFadeEnabled ? settings.LyricsFadeMs : 0) + 60);
+
+    /// <summary>How far into lighting up a word is, 0..1, at a position.</summary>
+    /// <remarks>
+    /// Never longer than the word itself, so a fast run of words still finishes each one
+    /// before the next starts.
+    /// </remarks>
+    public static double WordProgress(TimeSpan position, TimeSpan start, TimeSpan? next)
+    {
+        double span = WordLightUp.TotalSeconds;
+        if (next is { } following) span = Math.Min(span, (following - start).TotalSeconds);
+
+        return span <= 0d ? 1d : Math.Clamp((position - start).TotalSeconds / span, 0d, 1d);
+    }
 
     public static string Present(string text, LyricsAppearance appearance) =>
         appearance.Lowercase ? text.ToLowerInvariant() : text;

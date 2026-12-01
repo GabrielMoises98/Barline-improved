@@ -61,17 +61,6 @@ internal partial class SettingsWindow : Window
     /// </summary>
     private readonly Dictionary<VisualizerColorMode, TextBlock> _modeLabels;
 
-    /// <summary>
-    /// The bar counts on offer, keyed by count.
-    /// </summary>
-    /// <remarks>
-    /// Keyed off the range constants rather than literals, so a count the range
-    /// allows but the window has no segment for fails here instead of leaving a
-    /// setting the user cannot reach. The range is asserted to be exactly these
-    /// three by the tests.
-    /// </remarks>
-    private readonly Dictionary<int, RadioButton> _barCountOptions;
-
     private readonly Dictionary<LyricsDisplayMode, RadioButton> _lyricsDisplayOptions;
 
     private readonly Dictionary<LyricsHoverBehavior, RadioButton> _hoverOptions;
@@ -153,15 +142,49 @@ internal partial class SettingsWindow : Window
             [VisualizerColorMode.Custom] = CustomLabel,
         };
 
-        _barCountOptions = new Dictionary<int, RadioButton>
-        {
-            [WidgetSettings.MinBarCount] = SimpleOption,
-            [WidgetSettings.MinBarCount + 1] = BalancedOption,
-            [WidgetSettings.MaxBarCount] = DetailedOption,
-        };
+        BarsFixedOption.Checked += (_, _) => OnBarPlacementChosen(VisualizerPlacement.Fixed);
+        BarsAfterTextOption.Checked += (_, _) => OnBarPlacementChosen(VisualizerPlacement.AfterText);
+        BarsBehindOption.Checked += (_, _) => OnBarPlacementChosen(VisualizerPlacement.Behind);
 
-        foreach (var (count, option) in _barCountOptions)
-            option.Checked += (_, _) => OnBarCountChosen(count);
+        MatchTextToggle.Checked += (_, _) => Mutate(s => s.VisualizerMatchText = true);
+        MatchTextToggle.Unchecked += (_, _) => Mutate(s => s.VisualizerMatchText = false);
+
+        AlignLeftOption.Checked += (_, _) => Mutate(s => s.VisualizerAlignment = VisualizerAlignment.Left);
+        AlignCenterOption.Checked += (_, _) => Mutate(s => s.VisualizerAlignment = VisualizerAlignment.Center);
+        AlignRightOption.Checked += (_, _) => Mutate(s => s.VisualizerAlignment = VisualizerAlignment.Right);
+
+        GrowUpOption.Checked += (_, _) => OnGrowthChosen(VisualizerGrowth.Up);
+        GrowCenterOption.Checked += (_, _) => OnGrowthChosen(VisualizerGrowth.Center);
+        GrowDownOption.Checked += (_, _) => OnGrowthChosen(VisualizerGrowth.Down);
+
+        TextFromArtToggle.Checked += (_, _) => MutateAppearance(a => a.TextColorFromArt = true);
+        TextFromArtToggle.Unchecked += (_, _) => MutateAppearance(a => a.TextColorFromArt = false);
+        GlowFromArtToggle.Checked += (_, _) => MutateAppearance(a => a.EffectColorFromArt = true);
+        GlowFromArtToggle.Unchecked += (_, _) => MutateAppearance(a => a.EffectColorFromArt = false);
+        GlowPulseToggle.Checked += (_, _) => MutateAppearance(a => a.EffectPulse = true);
+        GlowPulseToggle.Unchecked += (_, _) => MutateAppearance(a => a.EffectPulse = false);
+        FloatToggle.Checked += (_, _) => Mutate(s => s.WidgetFloat = true);
+        FloatToggle.Unchecked += (_, _) => Mutate(s => s.WidgetFloat = false);
+        ControlsFixedOption.Checked += (_, _) => Mutate(s => s.ControlsPlacement = VisualizerPlacement.Fixed);
+        ControlsAfterTextOption.Checked += (_, _) => Mutate(s => s.ControlsPlacement = VisualizerPlacement.AfterText);
+        ControlsArtToggle.Checked += (_, _) => Mutate(s => s.ControlsArtColor = true);
+        ControlsArtToggle.Unchecked += (_, _) => Mutate(s => s.ControlsArtColor = false);
+        TitleGlowToggle.Checked += (_, _) => Mutate(s => s.TitleGlow = true);
+        TitleGlowToggle.Unchecked += (_, _) => Mutate(s => s.TitleGlow = false);
+        CoverGlowToggle.Checked += (_, _) => Mutate(s => s.CoverGlow = true);
+        CoverGlowToggle.Unchecked += (_, _) => Mutate(s => s.CoverGlow = false);
+
+        FadeSequentialOption.Checked += (_, _) => Mutate(s => s.LyricsFadeStyle = LyricsFadeStyle.Sequential);
+        FadeCrossOption.Checked += (_, _) => Mutate(s => s.LyricsFadeStyle = LyricsFadeStyle.Crossfade);
+        FadeSlideOption.Checked += (_, _) => Mutate(s => s.LyricsFadeStyle = LyricsFadeStyle.Slide);
+
+        LyricsShrinkToggle.Checked += (_, _) => Mutate(s => s.LyricsShrinkToFit = true);
+        LyricsShrinkToggle.Unchecked += (_, _) => Mutate(s => s.LyricsShrinkToFit = false);
+        LyricsTwoLinesToggle.Checked += (_, _) => Mutate(s => s.LyricsPreferTwoLines = true);
+        LyricsTwoLinesToggle.Unchecked += (_, _) => Mutate(s => s.LyricsPreferTwoLines = false);
+
+        LyricsFadeToggle.Checked += (_, _) => OnLyricsFadeToggled(true);
+        LyricsFadeToggle.Unchecked += (_, _) => OnLyricsFadeToggled(false);
 
         VisualizerToggle.Checked += (_, _) => OnVisualizerToggled(true);
         VisualizerToggle.Unchecked += (_, _) => OnVisualizerToggled(false);
@@ -207,6 +230,98 @@ internal partial class SettingsWindow : Window
         // settings — and that would write the coerced value straight back over them.
         WithoutFeedback(() =>
         {
+            ConfigureAppearanceSlider(
+                BarCountSlider, BarCountText,
+                WidgetSettings.MinBarCount, WidgetSettings.MaxBarCount, 1d,
+                value => OnBarCountChosen((int)Math.Round(value)),
+                value => $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                BarWidthSlider, BarWidthText,
+                WidgetSettings.MinVisualizerBarWidth, WidgetSettings.MaxVisualizerBarWidth, 1d,
+                value =>
+                {
+                    Mutate(s => s.VisualizerBarWidth = (int)Math.Round(value));
+                    PreviewBars.BarWidth = value;
+                },
+                value => $"{value:F0}px");
+
+            ConfigureAppearanceSlider(
+                BarSpacingSlider, BarSpacingText,
+                WidgetSettings.MinVisualizerBarSpacing, WidgetSettings.MaxVisualizerBarSpacing, 1d,
+                value =>
+                {
+                    Mutate(s => s.VisualizerBarSpacing = (int)Math.Round(value));
+                    PreviewBars.BarGap = value;
+                },
+                value => $"{value:F0}px");
+
+            ConfigureAppearanceSlider(
+                BarHeightSlider, BarHeightText,
+                WidgetSettings.MinVisualizerHeight, WidgetSettings.MaxVisualizerHeight, 1d,
+                value =>
+                {
+                    Mutate(s => s.VisualizerHeight = (int)Math.Round(value));
+                    PreviewBars.MaxBarHeight = value;
+                },
+                value => $"{value:F0}px");
+
+            ConfigureAppearanceSlider(
+                BarRadiusSlider, BarRadiusText,
+                WidgetSettings.MinVisualizerCornerRadius, WidgetSettings.MaxVisualizerCornerRadius, 5d,
+                value =>
+                {
+                    Mutate(s => s.VisualizerCornerRadius = (int)Math.Round(value));
+                    PreviewBars.CornerRoundness = value / 100d;
+                },
+                value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                BarContrastSlider, BarContrastText,
+                WidgetSettings.MinVisualizerContrast, WidgetSettings.MaxVisualizerContrast, 1d,
+                value => Mutate(s => s.VisualizerContrast = (int)Math.Round(value)),
+                value => (value / 10d).ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+
+            ConfigureAppearanceSlider(
+                GlowStrengthSlider, GlowStrengthText,
+                WidgetSettings.MinGlowStrength, WidgetSettings.MaxGlowStrength, 5d,
+                value => Mutate(s => s.GlowStrength = (int)Math.Round(value)),
+                value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                GlowSizeSlider, GlowSizeText,
+                WidgetSettings.MinGlowSize, WidgetSettings.MaxGlowSize, 1d,
+                value => Mutate(s => s.GlowSize = (int)Math.Round(value)),
+                value => $"{value:F0}px");
+
+            ConfigureAppearanceSlider(
+                BarOpacitySlider, BarOpacityText,
+                WidgetSettings.MinVisualizerOpacity, WidgetSettings.MaxVisualizerOpacity, 5d,
+                value =>
+                {
+                    Mutate(s => s.VisualizerOpacity = (int)Math.Round(value));
+                    PreviewBars.Opacity = value / 100d;
+                },
+                value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                BarGapSlider, BarGapText,
+                WidgetSettings.MinVisualizerGap, WidgetSettings.MaxVisualizerGap, 1d,
+                value => Mutate(s => s.VisualizerGap = (int)Math.Round(value)),
+                value => $"{value:F0}px");
+
+            ConfigureAppearanceSlider(
+                LyricsOffsetSlider, LyricsOffsetText,
+                WidgetSettings.MinLyricsOffsetMs, WidgetSettings.MaxLyricsOffsetMs, 50d,
+                value => Mutate(s => s.LyricsOffsetMs = (int)Math.Round(value)),
+                value => value == 0d ? "0ms" : $"{value:+0;-0}ms");
+
+            ConfigureAppearanceSlider(
+                LyricsFadeSlider, LyricsFadeText,
+                WidgetSettings.MinLyricsFadeMs, WidgetSettings.MaxLyricsFadeMs, 50d,
+                value => Mutate(s => s.LyricsFadeMs = (int)Math.Round(value)),
+                value => $"{value:F0}ms");
+
             // Stepped in eights so dragging lands on round numbers.
             ConfigureAppearanceSlider(
                 PanelWidthSlider, PanelWidthText,
@@ -431,7 +546,78 @@ internal partial class SettingsWindow : Window
             var current = _settings.Current;
 
             _modeOptions[current.VisualizerColor].IsChecked = true;
-            _barCountOptions[current.VisualizerBarCount].IsChecked = true;
+            SetSlider(BarCountSlider, current.VisualizerBarCount);
+            SetSlider(BarGapSlider, current.VisualizerGap);
+            SetSlider(BarWidthSlider, current.VisualizerBarWidth);
+            SetSlider(BarSpacingSlider, current.VisualizerBarSpacing);
+            SetSlider(BarHeightSlider, current.VisualizerHeight);
+            PreviewBars.BarWidth = current.VisualizerBarWidth;
+            PreviewBars.BarGap = current.VisualizerBarSpacing;
+            PreviewBars.MaxBarHeight = current.VisualizerHeight;
+            SetSlider(LyricsFadeSlider, current.LyricsFadeMs);
+            SetSlider(LyricsOffsetSlider, current.LyricsOffsetMs);
+
+            switch (current.VisualizerPlacement)
+            {
+                case VisualizerPlacement.AfterText: BarsAfterTextOption.IsChecked = true; break;
+                case VisualizerPlacement.Behind: BarsBehindOption.IsChecked = true; break;
+                default: BarsFixedOption.IsChecked = true; break;
+            }
+
+            switch (current.VisualizerGrowth)
+            {
+                case VisualizerGrowth.Up: GrowUpOption.IsChecked = true; break;
+                case VisualizerGrowth.Down: GrowDownOption.IsChecked = true; break;
+                default: GrowCenterOption.IsChecked = true; break;
+            }
+
+            SetSlider(BarOpacitySlider, current.VisualizerOpacity);
+            SetSlider(BarContrastSlider, current.VisualizerContrast);
+            SetSlider(BarRadiusSlider, current.VisualizerCornerRadius);
+            PreviewBars.CornerRoundness = current.VisualizerCornerRadius / 100d;
+            PreviewBars.Opacity = current.VisualizerOpacity / 100d;
+            PreviewBars.Growth = current.VisualizerGrowth;
+
+            BarAlignRow.Visibility = current.VisualizerPlacement == VisualizerPlacement.Behind
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            MatchTextToggle.IsChecked = current.VisualizerMatchText;
+
+            switch (current.VisualizerAlignment)
+            {
+                case VisualizerAlignment.Left: AlignLeftOption.IsChecked = true; break;
+                case VisualizerAlignment.Right: AlignRightOption.IsChecked = true; break;
+                default: AlignCenterOption.IsChecked = true; break;
+            }
+
+            BarGapRow.Visibility = current.VisualizerPlacement == VisualizerPlacement.AfterText
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            LyricsFadeToggle.IsChecked = current.LyricsFadeEnabled;
+            LyricsShrinkToggle.IsChecked = current.LyricsShrinkToFit;
+            LyricsTwoLinesToggle.IsChecked = current.LyricsPreferTwoLines;
+            FloatToggle.IsChecked = current.WidgetFloat;
+
+            if (current.ControlsPlacement == VisualizerPlacement.AfterText) ControlsAfterTextOption.IsChecked = true;
+            else ControlsFixedOption.IsChecked = true;
+            ControlsArtToggle.IsChecked = current.ControlsArtColor;
+            TitleGlowToggle.IsChecked = current.TitleGlow;
+            CoverGlowToggle.IsChecked = current.CoverGlow;
+            SetSlider(GlowSizeSlider, current.GlowSize);
+            SetSlider(GlowStrengthSlider, current.GlowStrength);
+
+            switch (current.LyricsFadeStyle)
+            {
+                case LyricsFadeStyle.Crossfade: FadeCrossOption.IsChecked = true; break;
+                case LyricsFadeStyle.Slide: FadeSlideOption.IsChecked = true; break;
+                default: FadeSequentialOption.IsChecked = true; break;
+            }
+            LyricsFadeDurationRow.Visibility = current.LyricsFadeEnabled
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
             VisualizerToggle.IsChecked = current.VisualizerEnabled;
             LyricsToggle.IsChecked = current.LyricsEnabled;
             _hoverOptions[current.LyricsHover].IsChecked = true;
@@ -587,6 +773,38 @@ internal partial class SettingsWindow : Window
         });
     }
 
+    private void OnBarPlacementChosen(VisualizerPlacement placement)
+    {
+        if (_syncing) return;
+
+        BarGapRow.Visibility = placement == VisualizerPlacement.AfterText
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        BarAlignRow.Visibility = placement == VisualizerPlacement.Behind
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        Mutate(s => s.VisualizerPlacement = placement);
+    }
+
+    private void OnGrowthChosen(VisualizerGrowth growth)
+    {
+        if (_syncing) return;
+
+        PreviewBars.Growth = growth;
+        Mutate(s => s.VisualizerGrowth = growth);
+    }
+
+    private void OnLyricsFadeToggled(bool enabled)
+    {
+        if (_syncing) return;
+
+        LyricsFadeDurationRow.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+
+        Mutate(s => s.LyricsFadeEnabled = enabled);
+    }
+
     private void OnVisualizerToggled(bool enabled)
     {
         if (_syncing) return;
@@ -620,6 +838,7 @@ internal partial class SettingsWindow : Window
 
         LyricsPresetCard.Visibility = visible;
         LyricsPlacementCard.Visibility = visible;
+        LyricsMotionCard.Visibility = visible;
         LyricsStyleExpander.Visibility = visible;
         LyricsFilesExpander.Visibility = visible;
 
@@ -747,6 +966,9 @@ internal partial class SettingsWindow : Window
 
         SurfaceSettings.Visibility = isPanel ? Visibility.Visible : Visibility.Collapsed;
 
+        // Shrinking to fit is for the widget's fixed slot.
+        LyricsShrinkRow.Visibility = isPanel ? Visibility.Collapsed : Visibility.Visible;
+
         LyricsPanelExpander.Visibility = isPanel && _settings.Current.LyricsEnabled
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -762,6 +984,7 @@ internal partial class SettingsWindow : Window
 
         EffectRadiusSlider.Visibility = effect;
         EffectRadiusText.Visibility = effect;
+        GlowFromArtRow.Visibility = effect;
 
         // Only a tint has an opacity worth setting: solid is opaque by definition and
         // none has nothing to be opaque about.
@@ -1076,6 +1299,9 @@ internal partial class SettingsWindow : Window
         SetSlider(FontSizeSlider, appearance.FontSize);
         SetSlider(UnsungSlider, appearance.UnsungOpacity);
         SetSlider(EffectRadiusSlider, appearance.EffectRadius);
+        TextFromArtToggle.IsChecked = appearance.TextColorFromArt;
+        GlowFromArtToggle.IsChecked = appearance.EffectColorFromArt;
+        GlowPulseToggle.IsChecked = appearance.EffectPulse;
         SetSlider(BackgroundOpacitySlider, appearance.BackgroundOpacity);
         SetSlider(CornerRadiusSlider, appearance.CornerRadius);
 
@@ -1342,8 +1568,10 @@ internal partial class SettingsWindow : Window
             return;
         }
 
-        Lock(BalancedOption);
-        Lock(DetailedOption);
+        // More bars than the default is a paid feature in Store builds.
+        BarCountSlider.Maximum = WidgetSettings.DefaultBarCount;
+        BarCountSlider.ToolTip = Hint;
+
         Lock(AlbumArtOption);
         Lock(CustomPositionOption);
         Lock(EffectGlowOption);
@@ -1637,6 +1865,13 @@ internal partial class SettingsWindow : Window
         // coming back to this window is the cue to look again.
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         Activated += (_, _) => BuildDisplayPicker();
+
+        // The startup entry lives in Windows, not in settings.json, and can change while
+        // this window sits open: removed by hand, by another copy, or by Task Manager.
+        // Reading it only when the window was built left the switch showing "on" for an
+        // entry that was gone, so the next click turned it off. Coming back to the window
+        // is the cue to look again, as for the displays.
+        Activated += (_, _) => _ = RefreshAutoStartAsync();
         Closed += (_, _) => SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
     }
 

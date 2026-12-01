@@ -27,7 +27,17 @@
              static, so it can be bitmap-cached and rasterized once per line — an
              effect on the live text would be re-rendered every frame as the word
              highlight moves. Only used by the styles that want one. -->
-        <Grid VerticalAlignment="Center">
+        <Grid>
+        <!-- The outgoing line during a crossfade, fading out under the new one. -->
+        <Grid x:Name="GhostHost" VerticalAlignment="Center" Opacity="0">
+            <TextBlock x:Name="GhostHalo"
+                       LineStackingStrategy="BlockLineHeight"
+                       CacheMode="BitmapCache"
+                       Visibility="Collapsed" />
+            <TextBlock x:Name="GhostLine"
+                       LineStackingStrategy="BlockLineHeight" />
+        </Grid>
+        <Grid x:Name="LineHost" VerticalAlignment="Center">
             <TextBlock x:Name="HaloLine"
                        LineStackingStrategy="BlockLineHeight"
                        TextTrimming="CharacterEllipsis"
@@ -42,6 +52,7 @@
                        LineStackingStrategy="BlockLineHeight"
                        TextTrimming="CharacterEllipsis"
                        TextWrapping="Wrap" />
+        </Grid>
         </Grid>
     </Border>
 </Window>

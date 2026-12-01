@@ -5,34 +5,12 @@ using Xunit;
 namespace Barline.Tests;
 
 /// <summary>
-/// The band plan behind the bar-count setting.
+/// The band plan and level math behind the visualizer, adapted from FluentFlyout:
+/// log-spaced bands from 40Hz to 8kHz, the loudest bin per band, a linear boost
+/// toward the top, and one -50dB..0dB window.
 /// </summary>
-/// <remarks>
-/// The original four dB windows were measured by hand against real music, which meant
-/// they described one count and no other. Replacing the table with a fitted trend is
-/// what lets the count vary — so these tests hold the fit to the measurements it came
-/// from, and hold the range to what the transform can actually resolve.
-/// </remarks>
 public class BandPlanTests
 {
-    /// <summary>
-    /// The four windows the fit was derived from, measured against real program
-    /// material. Ground truth: the fit serves these, not the other way round.
-    /// </summary>
-    private static readonly (double LowHz, double HighHz, double FloorDb, double CeilingDb)[] Measured =
-    [
-        (40d, 160d, -42d, -22d),
-        (160d, 640d, -50d, -32d),
-        (640d, 2560d, -62d, -40d),
-        (2560d, 10240d, -68d, -48d),
-    ];
-
-    /// <summary>
-    /// How far the fitted windows may sit from the measured ones. Two decibels is a
-    /// tenth of a window, and only one band's floor is that far out.
-    /// </summary>
-    private const double ToleranceDb = 2d;
-
     public static TheoryData<int> SupportedCounts
     {
         get
@@ -44,28 +22,6 @@ public class BandPlanTests
         }
     }
 
-    [Fact]
-    public void The_default_plan_still_matches_the_windows_that_were_measured()
-    {
-        var plan = SpectrumProcessor.BuildPlan(WidgetSettings.DefaultBarCount);
-
-        Assert.Equal(Measured.Length, plan.Length);
-
-        for (int b = 0; b < plan.Length; b++)
-        {
-            Assert.Equal(Measured[b].LowHz, plan[b].LowHz, precision: 6);
-            Assert.Equal(Measured[b].HighHz, plan[b].HighHz, precision: 6);
-
-            Assert.True(
-                Math.Abs(plan[b].FloorDb - Measured[b].FloorDb) <= ToleranceDb + 1e-9,
-                $"band {b} floor drifted to {plan[b].FloorDb:F1} from {Measured[b].FloorDb:F1}");
-
-            Assert.True(
-                Math.Abs(plan[b].CeilingDb - Measured[b].CeilingDb) <= ToleranceDb + 1e-9,
-                $"band {b} ceiling drifted to {plan[b].CeilingDb:F1} from {Measured[b].CeilingDb:F1}");
-        }
-    }
-
     [Theory]
     [MemberData(nameof(SupportedCounts))]
     public void The_bands_tile_the_covered_span_without_gaps(int count)
@@ -73,134 +29,148 @@ public class BandPlanTests
         var plan = SpectrumProcessor.BuildPlan(count);
 
         Assert.Equal(count, plan.Length);
-        Assert.Equal(40d, plan[0].LowHz, precision: 6);
-        Assert.Equal(10240d, plan[^1].HighHz, precision: 6);
+        Assert.Equal(SpectrumProcessor.LowestHz, plan[0].LowHz, precision: 6);
+        Assert.Equal(SpectrumProcessor.HighestHz, plan[^1].HighHz, precision: 6);
 
         for (int b = 1; b < plan.Length; b++)
             Assert.Equal(plan[b - 1].HighHz, plan[b].LowHz, precision: 6);
     }
 
-    /// <summary>
-    /// Equal in octaves, not in hertz. Linear slices would put every band but the
-    /// first in territory music barely occupies, and those bars would sit still.
-    /// </summary>
     [Theory]
     [MemberData(nameof(SupportedCounts))]
-    public void Every_band_spans_the_same_number_of_octaves(int count)
+    public void Higher_bands_get_more_boost(int count)
     {
         var plan = SpectrumProcessor.BuildPlan(count);
-        double expected = 8d / count;
 
-        foreach (var band in plan)
-            Assert.Equal(expected, Math.Log2(band.HighHz / band.LowHz), precision: 6);
-    }
-
-    /// <summary>
-    /// Real music loses roughly 4.4dB per octave, which is the whole reason each band
-    /// gets its own window rather than sharing one with a gain multiplier.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(SupportedCounts))]
-    public void Higher_bands_sit_at_quieter_windows(int count)
-    {
-        var plan = SpectrumProcessor.BuildPlan(count);
+        Assert.Equal(1d, plan[0].Boost, precision: 10);
 
         for (int b = 1; b < plan.Length; b++)
-        {
-            Assert.True(plan[b].FloorDb < plan[b - 1].FloorDb, $"band {b} floor did not fall");
-            Assert.True(plan[b].CeilingDb < plan[b - 1].CeilingDb, $"band {b} ceiling did not fall");
-        }
+            Assert.True(plan[b].Boost > plan[b - 1].Boost, $"band {b} is not boosted more than band {b - 1}");
     }
 
-    /// <summary>
-    /// A window narrow enough that ordinary material spans most of the bar's travel,
-    /// and wide enough that it does not clip at both ends.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(SupportedCounts))]
-    public void Every_window_stays_about_twenty_decibels_wide(int count)
+    /// <summary>Counts at which every band is at least a bin wide.</summary>
+    public static TheoryData<int> ResolvedCounts
     {
-        foreach (var band in SpectrumProcessor.BuildPlan(count))
+        get
         {
-            double width = band.CeilingDb - band.FloorDb;
-            Assert.InRange(width, 18d, 22d);
+            var data = new TheoryData<int>();
+            for (int count = WidgetSettings.MinBarCount; count <= 24; count++)
+                data.Add(count);
+            return data;
         }
     }
 
     /// <summary>
-    /// The constraint that set the ceiling on the range. A band whose bins are all
-    /// shared with its neighbor carries no information of its own, and its bar would
-    /// move in lockstep with the one beside it.
+    /// Past 24 the lowest bands are narrower than a bin. They read the amplitude at
+    /// their own center rather than all reading the same bin, so they still differ.
+    /// </summary>
+    [Fact]
+    public void Bands_narrower_than_a_bin_still_read_different_levels()
+    {
+        int count = WidgetSettings.MaxBarCount;
+        const int sampleRate = 48000;
+        var processor = new SpectrumProcessor(count);
+
+        var samples = new float[SpectrumProcessor.FftSize];
+        for (int i = 0; i < samples.Length; i++)
+            samples[i] = 0.2f * MathF.Sin(2f * MathF.PI * 55f * i / sampleRate);
+
+        processor.Process(samples, sampleRate);
+        var decibels = processor.Decibels();
+
+        Assert.NotEqual(decibels[0], decibels[1], precision: 3);
+        Assert.NotEqual(decibels[1], decibels[2], precision: 3);
+    }
+
+    /// <summary>
+    /// What the 4096-point transform buys: up to 24 bands, each starts on a bin of its
+    /// own, so no two bars are fed the same data.
     /// </summary>
     [Theory]
-    [MemberData(nameof(SupportedCounts))]
-    public void Every_supported_count_gives_each_band_a_bin_of_its_own(int count)
+    [MemberData(nameof(ResolvedCounts))]
+    public void Every_band_starts_on_its_own_bin(int count)
     {
         foreach (int sampleRate in new[] { 44100, 48000 })
         {
-            var ranges = BinRanges(count, sampleRate);
+            var plan = SpectrumProcessor.BuildPlan(count);
 
-            for (int b = 0; b < ranges.Length; b++)
+            for (int b = 1; b < plan.Length; b++)
             {
-                Assert.True(
-                    HasExclusiveBin(ranges, b),
-                    $"at {count} bands and {sampleRate}Hz, band {b} shares every bin with a neighbor");
+                var previous = SpectrumProcessor.BinsFor(plan[b - 1], sampleRate);
+                var current = SpectrumProcessor.BinsFor(plan[b], sampleRate);
+
+                Assert.True(current.Start > previous.Start,
+                    $"at {count} bands and {sampleRate}Hz, bands {b - 1} and {b} start on the same bin");
             }
         }
+    }
+
+    [Fact]
+    public void A_tone_lights_its_own_band_and_not_the_others()
+    {
+        const int count = 12;
+        const int sampleRate = 48000;
+        var processor = new SpectrumProcessor(count);
+
+        // 1kHz, comfortably inside one band.
+        var samples = new float[SpectrumProcessor.FftSize];
+        for (int i = 0; i < samples.Length; i++)
+            samples[i] = 0.5f * MathF.Sin(2f * MathF.PI * 1000f * i / sampleRate);
+
+        processor.Process(samples, sampleRate);
+
+        var levels = new double[count];
+        processor.CopyTo(levels);
+
+        var plan = SpectrumProcessor.BuildPlan(count);
+        int toneBand = Array.FindIndex(plan, b => b.LowHz <= 1000d && 1000d < b.HighHz);
+
+        Assert.True(levels[toneBand] > 0.8d, $"the tone's band only reached {levels[toneBand]:F2}");
+        Assert.True(levels[0] < levels[toneBand], "the lowest band moved as much as the tone's");
     }
 
     /// <summary>
-    /// Why the range stops at six, asserted rather than asserted-in-a-comment. At
-    /// seven bands and 48kHz the lowest band spans 40Hz to 89.8Hz, which is inside a
-    /// single 46.9Hz bin that the second band also starts from — so the bottom two
-    /// bars would carry identical data and move as one.
+    /// The point of measuring against the loudest band: a quieter sound elsewhere shows
+    /// as a clearly shorter bar, rather than every band landing near the same height.
     /// </summary>
     [Fact]
-    public void Seven_bands_is_past_what_the_transform_can_resolve()
+    public void A_much_quieter_tone_shows_a_clearly_shorter_bar()
     {
-        var ranges = BinRanges(WidgetSettings.MaxBarCount + 1, 48000);
+        const int count = 32;
+        const int sampleRate = 48000;
+        var processor = new SpectrumProcessor(count);
 
-        Assert.False(
-            HasExclusiveBin(ranges, 0),
-            "seven bands now resolve; the range ceiling can be reconsidered");
-    }
+        var samples = new float[SpectrumProcessor.FftSize];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            samples[i] =
+                (0.5f * MathF.Sin(2f * MathF.PI * 1000f * i / sampleRate)) +
+                (0.02f * MathF.Sin(2f * MathF.PI * 200f * i / sampleRate));
+        }
 
-    /// <summary>Mirrors the bin selection in <c>SpectrumProcessor.Compute</c>.</summary>
-    private static (int Low, int High)[] BinRanges(int count, int sampleRate)
-    {
+        processor.Process(samples, sampleRate);
+
+        var levels = new double[count];
+        processor.CopyTo(levels);
+
         var plan = SpectrumProcessor.BuildPlan(count);
-        double binHz = (double)sampleRate / SpectrumProcessor.FftSize;
-        int nyquistBin = SpectrumProcessor.FftSize / 2;
+        int loud = Array.FindIndex(plan, b => b.LowHz <= 1000d && 1000d < b.HighHz);
+        int quiet = Array.FindIndex(plan, b => b.LowHz <= 200d && 200d < b.HighHz);
 
-        var ranges = new (int Low, int High)[plan.Length];
-
-        for (int b = 0; b < plan.Length; b++)
-        {
-            int low = Math.Max(1, (int)(plan[b].LowHz / binHz));
-            int high = Math.Min(nyquistBin - 1, (int)(plan[b].HighHz / binHz));
-            if (high < low) high = low;
-
-            ranges[b] = (low, high);
-        }
-
-        return ranges;
+        Assert.True(levels[loud] > 0.9d, $"the loud tone only reached {levels[loud]:F2}");
+        Assert.True(levels[quiet] < levels[loud] * 0.5d,
+            $"the quiet tone reached {levels[quiet]:F2} against {levels[loud]:F2}");
     }
 
-    private static bool HasExclusiveBin((int Low, int High)[] ranges, int index)
+    [Fact]
+    public void Silence_leaves_every_bar_at_rest()
     {
-        for (int bin = ranges[index].Low; bin <= ranges[index].High; bin++)
-        {
-            bool shared = false;
+        var processor = new SpectrumProcessor(8);
+        processor.Process(new float[SpectrumProcessor.FftSize], 48000);
 
-            for (int other = 0; other < ranges.Length && !shared; other++)
-            {
-                if (other == index) continue;
-                shared = bin >= ranges[other].Low && bin <= ranges[other].High;
-            }
+        var levels = new double[8];
+        processor.CopyTo(levels);
 
-            if (!shared) return true;
-        }
-
-        return false;
+        Assert.All(levels, level => Assert.Equal(0d, level));
     }
 }

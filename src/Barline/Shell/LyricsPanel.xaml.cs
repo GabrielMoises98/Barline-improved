@@ -479,25 +479,127 @@ internal partial class LyricsPanel : Window
 
         if (!wanted) return;
 
-        int index = document.IndexAt(_media.Clock.PositionAt(DateTimeOffset.UtcNow));
+        int index = document.IndexAt(LyricPosition() + LyricsTypography.LineLead(_settings.Current));
         if (index == _lineIndex) return;
 
+        // -2 means the panel was just shown or restyled, so whatever runs are left
+        // belong to a line nobody is looking at.
+        bool hadLine = _lineIndex >= 0 && _runs.Length > 0;
         _lineIndex = index;
+
+        var settings = _settings.Current;
+
+        // Nothing on screen to fade away from, or fading turned off: swap outright.
+        if (!settings.LyricsFadeEnabled || !hadLine)
+        {
+            _lineSwap++;
+            _lineFadingOut = false;
+            LyricTransitions.Reset(LineHost, 1d);
+            LyricTransitions.Reset(GhostHost, 0d);
+            BuildLine(document, index);
+            return;
+        }
+
+        if (settings.LyricsFadeStyle != LyricsFadeStyle.Sequential)
+        {
+            Crossfade(document, index, TimeSpan.FromMilliseconds(settings.LyricsFadeMs), settings.LyricsFadeStyle);
+            return;
+        }
+
+        LyricTransitions.Reset(GhostHost, 0d);
+
+        // Already on the way out: the line built when it ends is whichever is current
+        // then, so a quick run of lines cannot stack fades.
+        if (_lineFadingOut) return;
+
+        _lineFadingOut = true;
+        int swap = ++_lineSwap;
+        var half = TimeSpan.FromMilliseconds(settings.LyricsFadeMs / 2d);
+
+        var fadeOut = new DoubleAnimation(0d, half)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
+        };
+
+        fadeOut.Completed += (_, _) =>
+        {
+            if (swap != _lineSwap) return;
+            _lineFadingOut = false;
+
+            BuildLine(_lyrics.Current, _lineIndex);
+
+            LineHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0d, 1d, half)
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            });
+        };
+
+        LineHost.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    /// <summary>
+    /// The old line fades out while the new one fades in over it. The old one is frozen
+    /// into the ghost layer as it looked, fully sung.
+    /// </summary>
+    private void Crossfade(LyricsDocument document, int index, TimeSpan duration, LyricsFadeStyle style)
+    {
+        _lineSwap++;
+        _lineFadingOut = false;
+
+        double shown = LineHost.Opacity;
+        LyricTransitions.Reset(LineHost, shown);
+
+        string old = string.Concat(_runs.Select(r => r.Text));
+
+        CopyToGhost(CurrentLine, GhostLine, old);
+        CopyToGhost(HaloLine, GhostHalo, old);
+        GhostLine.Foreground = new SolidColorBrush(LyricsTypography.TextColor(Appearance));
+
+        double from = shown;
+        LyricTransitions.Reset(GhostHost, from);
+
+        if (style == LyricsFadeStyle.Slide)
+        {
+            BuildLine(document, index);
+
+            double distance = Math.Max(8d, CurrentLine.LineHeight * 0.6d);
+            LyricTransitions.Slide(LineHost, GhostHost, distance, duration);
+            return;
+        }
+
+        GhostHost.BeginAnimation(OpacityProperty, new DoubleAnimation(from, 0d, duration)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+        });
 
         BuildLine(document, index);
 
-        // A short fade rather than a hard swap. At line-level timing the change lands
-        // on a beat, and cutting looks like a glitch where a fade looks intended.
-        var fade = new DoubleAnimationUsingKeyFrames();
-        fade.KeyFrames.Add(new SplineDoubleKeyFrame(
-            0.35d, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-        fade.KeyFrames.Add(new SplineDoubleKeyFrame(
-            1d,
-            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(Motion.NormalMs)),
-            Motion.Standard));
-
-        CurrentLine.BeginAnimation(OpacityProperty, fade);
+        LineHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0d, 1d, duration)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
+        });
     }
+
+    private static void CopyToGhost(System.Windows.Controls.TextBlock source, System.Windows.Controls.TextBlock ghost, string text)
+    {
+        ghost.Text = text;
+        ghost.FontFamily = source.FontFamily;
+        ghost.FontSize = source.FontSize;
+        ghost.FontWeight = source.FontWeight;
+        ghost.FontStyle = source.FontStyle;
+        ghost.LineHeight = source.LineHeight;
+        ghost.TextWrapping = source.TextWrapping;
+        ghost.TextTrimming = source.TextTrimming;
+        ghost.MaxHeight = source.MaxHeight;
+        ghost.Foreground = source.Foreground;
+        ghost.Effect = source.Effect;
+        ghost.Visibility = source.Visibility;
+    }
+
+    /// <summary>Bumped on every swap, so a fade that was overtaken does nothing when it ends.</summary>
+    private int _lineSwap;
+
+    private bool _lineFadingOut;
 
     /// <summary>
     /// Takes the panel off screen at once, skipping the grace period.
@@ -510,6 +612,12 @@ internal partial class LyricsPanel : Window
     /// widget calls this from its own hide, which has already absorbed the momentary
     /// nulls a track change produces, so by the time it runs the source is really gone.
     /// </remarks>
+    /// <summary>Restyles the panel, for when a color it takes from the album art changes.</summary>
+    public void RefreshAppearance() => ApplyAppearance();
+
+    /// <summary>Sets the glow for a beat level from the widget, or steady for null.</summary>
+    public void ApplyGlowPulse(double? level) => LyricsTypography.Pulse(HaloLine, Appearance, level);
+
     public void HideNow()
     {
         if (!_shown && !_hideDebounce.IsEnabled) return;
@@ -593,7 +701,7 @@ internal partial class LyricsPanel : Window
         var sung = new SolidColorBrush(LyricsTypography.TextColor(appearance));
         var unsung = new SolidColorBrush(LyricsTypography.UnsungColor(appearance));
 
-        int active = ActiveWordAt(_media.Clock.PositionAt(DateTimeOffset.UtcNow));
+        int active = ActiveWordAt(WordPosition());
 
         if (active != _activeWord)
         {
@@ -633,15 +741,22 @@ internal partial class LyricsPanel : Window
     {
         if (_activeWord < 0 || _activeWord >= _words.Count) return 0d;
 
-        var from = _words[_activeWord].Start;
-        var to = _activeWord + 1 < _words.Count
-            ? _words[_activeWord + 1].Start
-            : from + TimeSpan.FromMilliseconds(400);
-
-        double span = (to - from).TotalSeconds;
-
-        return span <= 0d ? 1d : (position - from).TotalSeconds / span;
+        return LyricsTypography.WordProgress(
+            position,
+            _words[_activeWord].Start,
+            _activeWord + 1 < _words.Count ? _words[_activeWord + 1].Start : null);
     }
+
+    /// <summary>The playback position lyrics follow: the player's, shifted by the offset setting.</summary>
+    /// <summary>
+    /// Where words are lit from: the lyric position itself, with no lead, which made
+    /// words visibly early on top of the player's reported position.
+    /// </summary>
+    private TimeSpan WordPosition() => LyricPosition();
+
+    private TimeSpan LyricPosition() =>
+        _media.Clock.PositionAt(DateTimeOffset.UtcNow)
+        - TimeSpan.FromMilliseconds(_settings.Current.LyricsOffsetMs);
 
     private void OnRendering(object? sender, EventArgs e)
     {
@@ -651,7 +766,7 @@ internal partial class LyricsPanel : Window
             return;
         }
 
-        PaintWords(ProgressIntoWord(_media.Clock.PositionAt(DateTimeOffset.UtcNow)));
+        PaintWords(ProgressIntoWord(WordPosition()));
     }
 
     private void StartSweep()

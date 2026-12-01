@@ -139,7 +139,7 @@
         </Grid.ColumnDefinitions>
 
         <!-- Album art. 32x32 with a 4px radius, matching Win11's small-control radius. -->
-        <Grid Grid.Column="0" Width="32" Height="32" VerticalAlignment="Center">
+        <Grid x:Name="ArtHost" Grid.Column="0" Width="32" Height="32" VerticalAlignment="Center">
             <Border x:Name="ArtPlaceholder"
                     CornerRadius="4"
                     Background="{DynamicResource ArtPlaceholderBrush}" />
@@ -178,11 +178,7 @@
               HorizontalAlignment="Left"
               VerticalAlignment="Center"
               Margin="10,0,0,0"
-              ClipToBounds="True">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+              ClipToBounds="False">
             <!-- Sits over the title and artist rather than beside them: the reserved
                  width is already the tightest part of the layout, so the two states
                  crossfade in place instead of competing for space.
@@ -191,10 +187,21 @@
                  copy drawn behind; blurring the live text instead does not glow, it
                  just goes out of focus. -->
             <Grid x:Name="LyricsLayer"
-                  Grid.Row="0"
-                  Grid.RowSpan="2"
                   VerticalAlignment="Center"
                   Opacity="0">
+                <!-- Fades on its own when the line changes, apart from the layer's
+                     show/hide crossfade above it. -->
+                <!-- The outgoing line during a crossfade: a still copy of it, fading
+                     out underneath while the new line fades in. -->
+                <Grid x:Name="LyricsGhost" VerticalAlignment="Center" Opacity="0">
+                    <TextBlock x:Name="GhostHalo"
+                               LineStackingStrategy="BlockLineHeight"
+                               CacheMode="BitmapCache"
+                               Visibility="Collapsed" />
+                    <TextBlock x:Name="GhostText"
+                               LineStackingStrategy="BlockLineHeight" />
+                </Grid>
+                <Grid x:Name="LyricsSwap" VerticalAlignment="Center">
                 <TextBlock x:Name="LyricsHalo"
                            FontSize="12"
                            FontWeight="SemiBold"
@@ -212,9 +219,12 @@
                            TextWrapping="NoWrap"
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            Text="" />
+                </Grid>
             </Grid>
+            <!-- Title and artist stacked on their own, so a lyric wrapped onto
+                 several lines can be taller than them without moving them. -->
+            <StackPanel VerticalAlignment="Center">
             <TextBlock x:Name="TitleText"
-                       Grid.Row="0"
                        FontSize="12"
                        FontWeight="SemiBold"
                        LineHeight="16"
@@ -223,7 +233,6 @@
                        Foreground="{DynamicResource TextPrimaryBrush}"
                        Text="" />
             <TextBlock x:Name="ArtistText"
-                       Grid.Row="1"
                        FontSize="11"
                        FontWeight="Normal"
                        LineHeight="14"
@@ -231,17 +240,26 @@
                        TextWrapping="NoWrap"
                        Foreground="{DynamicResource TextSecondaryBrush}"
                        Text="" />
+            </StackPanel>
         </Grid>
 
         <!-- Fixed-width right zone. The visualizer and the transport controls share
              it and crossfade in place, so hovering never reflows the art or text —
              layout shift on hover is the fastest way to look third-party. -->
-        <Grid Grid.Column="2" Width="88">
-            <ui:Visualizer x:Name="Bars"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center" />
+        <!-- The bars are a direct child of Root rather than of the right zone, so
+             they can either sit centered in that zone (column 2) or follow the end of
+             the text (columns 1-2, left-aligned, offset from code). -->
+        <ui:Visualizer x:Name="Bars"
+                       Grid.Column="2"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+
+        <!-- The right-hand zone, kept as a fixed-width spacer: it is what sizes
+             column 2, and so where fixed bars and fixed controls sit. -->
+        <Grid Grid.Column="2" Width="88" />
 
             <StackPanel x:Name="TransportPanel"
+                        Grid.Column="2"
                         Orientation="Horizontal"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
@@ -261,7 +279,6 @@
                           Data="{StaticResource NextGeometry}" />
                 </Button>
             </StackPanel>
-        </Grid>
     </Grid>
     </Grid>
 </Window>

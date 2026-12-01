@@ -74,6 +74,13 @@ internal sealed class LoopbackAnalyzer : IDisposable
         set => _processor.BandCount = value;
     }
 
+    /// <summary>How strongly bar heights are spread apart. See SpectrumProcessor.Contrast.</summary>
+    public double Contrast
+    {
+        get => _processor.Contrast;
+        set => _processor.Contrast = value;
+    }
+
     /// <summary>
     /// Set by the UI to say whether the widget believes audio is playing. It lets
     /// the watchdog tell a genuine stall (playing, but no callbacks) apart from

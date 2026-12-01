@@ -48,10 +48,10 @@ internal static class PremiumSettings
         var kept = Read(backupPath) ?? new Backup();
         bool changed = false;
 
-        if (settings.VisualizerBarCount > WidgetSettings.MinBarCount)
+        if (settings.VisualizerBarCount > WidgetSettings.DefaultBarCount)
         {
             kept.BarCount = settings.VisualizerBarCount;
-            settings.VisualizerBarCount = WidgetSettings.MinBarCount;
+            settings.VisualizerBarCount = WidgetSettings.DefaultBarCount;
             changed = true;
         }
 
@@ -106,7 +106,7 @@ internal static class PremiumSettings
         bool changed = false;
 
         if (kept.BarCount is { } bars
-            && settings.VisualizerBarCount == WidgetSettings.MinBarCount)
+            && settings.VisualizerBarCount == WidgetSettings.DefaultBarCount)
         {
             settings.VisualizerBarCount =
                 Math.Clamp(bars, WidgetSettings.MinBarCount, WidgetSettings.MaxBarCount);

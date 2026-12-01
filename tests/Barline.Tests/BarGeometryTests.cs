@@ -5,118 +5,67 @@ using Xunit;
 namespace Barline.Tests;
 
 /// <summary>
-/// The sizing rule behind the bar-count setting: more bars must mean more detail and
-/// nothing else. The widget sits in a fixed zone on the taskbar, so a count that
-/// widened it would reflow the layout, and one that added ink would quietly make the
-/// visualizer heavier than the color was corrected for.
+/// The sizing rule behind the visualizer: each bar is its set width in pixels, with
+/// its set spacing between neighbors, and the row is exactly as long as that adds up
+/// to. Nothing is fitted into a box or spread across a space.
 /// </summary>
 public class BarGeometryTests
 {
-    public static TheoryData<int> SupportedCounts
-    {
-        get
-        {
-            var data = new TheoryData<int>();
-            for (int count = WidgetSettings.MinBarCount; count <= WidgetSettings.MaxBarCount; count++)
-                data.Add(count);
-            return data;
-        }
-    }
-
-    /// <summary>
-    /// The count the design was drawn at. Pinned exactly, so generalizing the rule
-    /// cannot quietly restyle the default.
-    /// </summary>
     [Fact]
-    public void The_default_count_keeps_the_original_three_pixel_bars()
+    public void The_defaults_are_the_original_three_pixel_bars_and_gaps()
     {
-        var (width, gap) = Visualizer.BarGeometry(WidgetSettings.DefaultBarCount);
+        Assert.Equal(3d, Visualizer.DefaultBarWidth);
+        Assert.Equal(3d, Visualizer.DefaultBarGap);
+        Assert.Equal(WidgetSettings.DefaultVisualizerBarWidth, (int)Visualizer.DefaultBarWidth);
+        Assert.Equal(WidgetSettings.DefaultVisualizerBarSpacing, (int)Visualizer.DefaultBarGap);
 
-        Assert.Equal(3d, width, precision: 10);
-        Assert.Equal(3d, gap, precision: 10);
+        // Four of them: the shipped 21px row.
+        Assert.Equal(21d, Visualizer.RowWidth(WidgetSettings.DefaultBarCount, 3d, 3d), precision: 10);
     }
 
     [Theory]
-    [MemberData(nameof(SupportedCounts))]
-    public void Every_count_occupies_the_same_width(int count)
+    [InlineData(1, 3d, 3d, 3d)]
+    [InlineData(4, 3d, 3d, 21d)]
+    [InlineData(20, 4d, 2d, 118d)]
+    [InlineData(64, 2d, 1d, 191d)]
+    [InlineData(10, 5d, 0d, 50d)]
+    public void A_row_is_its_bars_plus_the_gaps_between_them(int count, double width, double gap, double expected)
     {
-        var (width, gap) = Visualizer.BarGeometry(count);
-
-        double occupied = (count * width) + ((count - 1) * gap);
-
-        Assert.Equal(Visualizer.TotalWidth, occupied, precision: 10);
-    }
-
-    /// <summary>
-    /// The half of the rule that is easy to forget. Holding only the width would stop
-    /// the widget stretching but let a higher count paint more ink, so "detailed"
-    /// would also read as "heavier" against the taskbar.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(SupportedCounts))]
-    public void Every_count_paints_the_same_amount_of_ink(int count)
-    {
-        var (width, _) = Visualizer.BarGeometry(count);
-
-        double defaultInk = WidgetSettings.DefaultBarCount
-            * Visualizer.BarGeometry(WidgetSettings.DefaultBarCount).Width;
-
-        Assert.Equal(defaultInk, count * width, precision: 10);
+        Assert.Equal(expected, Visualizer.RowWidth(count, width, gap), precision: 10);
     }
 
     [Fact]
-    public void More_bars_means_thinner_bars_and_tighter_gaps()
+    public void More_bars_wider_bars_or_more_spacing_always_make_a_longer_row()
     {
-        for (int count = WidgetSettings.MinBarCount; count < WidgetSettings.MaxBarCount; count++)
-        {
-            var current = Visualizer.BarGeometry(count);
-            var next = Visualizer.BarGeometry(count + 1);
+        double baseline = Visualizer.RowWidth(10, 3d, 3d);
 
-            Assert.True(next.Width < current.Width, $"{count + 1} bars are not thinner than {count}");
-            Assert.True(next.Gap < current.Gap, $"{count + 1} bars do not sit tighter than {count}");
-        }
-    }
-
-    /// <summary>
-    /// The thinness floor the range was chosen around. Below two logical pixels the
-    /// bars stop surviving antialiasing at 100% scaling: neighboring tall bars merge
-    /// into a block and the gaps gray out, which is worse on the light taskbar where
-    /// the bar color is translucent as well as thin.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(SupportedCounts))]
-    public void No_supported_count_draws_a_bar_under_two_pixels(int count)
-    {
-        var (width, _) = Visualizer.BarGeometry(count);
-
-        Assert.True(width >= 2d, $"{count} bars would be {width:F2}px wide");
-    }
-
-    /// <summary>
-    /// The settings window draws the range as three named segments — Simple, Balanced,
-    /// Detailed. Widening the range without adding a segment would leave a value the
-    /// user can reach by hand-editing the file but not through the UI.
-    /// </summary>
-    [Fact]
-    public void The_range_matches_the_segments_the_settings_window_offers()
-    {
-        int offered = WidgetSettings.MaxBarCount - WidgetSettings.MinBarCount + 1;
-
-        Assert.Equal(3, offered);
+        Assert.True(Visualizer.RowWidth(11, 3d, 3d) > baseline);
+        Assert.True(Visualizer.RowWidth(10, 4d, 3d) > baseline);
+        Assert.True(Visualizer.RowWidth(10, 3d, 4d) > baseline);
     }
 
     [Fact]
-    public void An_out_of_range_hand_edit_is_pulled_back_rather_than_rejected()
+    public void Out_of_range_hand_edits_are_pulled_back_rather_than_rejected()
     {
         var settings = new WidgetSettings
         {
             VisualizerBarCount = 400,
             VisualizerColor = VisualizerColorMode.AlbumArt,
+            LyricsFadeMs = 99999,
+            VisualizerGap = -5,
+            VisualizerBarWidth = 500,
+            VisualizerBarSpacing = -2,
+            VisualizerHeight = 1,
         };
 
         settings.Normalize();
 
         Assert.Equal(WidgetSettings.MaxBarCount, settings.VisualizerBarCount);
+        Assert.Equal(WidgetSettings.MaxLyricsFadeMs, settings.LyricsFadeMs);
+        Assert.Equal(WidgetSettings.MinVisualizerGap, settings.VisualizerGap);
+        Assert.Equal(WidgetSettings.MaxVisualizerBarWidth, settings.VisualizerBarWidth);
+        Assert.Equal(WidgetSettings.MinVisualizerBarSpacing, settings.VisualizerBarSpacing);
+        Assert.Equal(WidgetSettings.MinVisualizerHeight, settings.VisualizerHeight);
 
         // The rest of the file survives a bad value in one field.
         Assert.Equal(VisualizerColorMode.AlbumArt, settings.VisualizerColor);

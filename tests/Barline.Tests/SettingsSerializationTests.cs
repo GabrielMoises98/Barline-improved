@@ -36,12 +36,37 @@ public class SettingsSerializationTests
     /// at a time is the reading that never drifts.
     /// </remarks>
     [Fact]
-    public void A_fresh_install_shows_lyrics_in_the_panel_a_line_at_a_time()
+    public void A_fresh_install_starts_on_the_owners_chosen_look()
     {
         var settings = new WidgetSettings();
 
-        Assert.Equal(LyricsDisplayMode.Panel, settings.LyricsStyle.Display);
-        Assert.False(settings.LyricsWordByWord);
+        Assert.True(settings.LyricsEnabled);
+        Assert.Equal(LyricsDisplayMode.Inline, settings.LyricsStyle.Display);
+        Assert.True(settings.LyricsStyle.Lowercase);
+        Assert.Equal(LyricsEffect.Glow, settings.LyricsStyle.Effect);
+        Assert.True(settings.LyricsWordByWord);
+        Assert.True(settings.LyricsPreferTwoLines);
+        Assert.Equal(LyricsFadeStyle.Slide, settings.LyricsFadeStyle);
+        Assert.Equal(VisualizerPlacement.Behind, settings.VisualizerPlacement);
+        Assert.Equal(VisualizerAlignment.Left, settings.VisualizerAlignment);
+        Assert.Equal(VisualizerGrowth.Up, settings.VisualizerGrowth);
+        Assert.Equal(23, settings.VisualizerBarCount);
+        Assert.True(settings.WidgetFloat);
+    }
+
+    /// <summary>
+    /// The starting values must survive their own range checks, or a fresh install
+    /// would be quietly rewritten the first time it is loaded.
+    /// </summary>
+    [Fact]
+    public void The_starting_values_are_already_in_range()
+    {
+        var settings = new WidgetSettings();
+        string before = System.Text.Json.JsonSerializer.Serialize(settings);
+
+        settings.Normalize();
+
+        Assert.Equal(before, System.Text.Json.JsonSerializer.Serialize(settings));
     }
 
     /// <summary>

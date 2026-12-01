@@ -172,6 +172,18 @@ internal sealed class LyricsAppearance
     public string TextColor { get; set; } = "#FFFFFF";
 
     /// <summary>
+    /// Take the text color from the current album art instead of
+    /// <see cref="TextColor"/>, which stays as the fallback when there is no art.
+    /// </summary>
+    public bool TextColorFromArt { get; set; }
+
+    /// <summary>Take the glow color from the current album art.</summary>
+    public bool EffectColorFromArt { get; set; }
+
+    /// <summary>Make the glow swell and brighten with the bass of what is playing.</summary>
+    public bool EffectPulse { get; set; }
+
+    /// <summary>
     /// How visible a word is before it is sung, 0..1. Also the opacity of the whole
     /// line when highlighting a line at a time.
     /// </summary>
@@ -420,6 +432,9 @@ internal sealed class LyricsAppearance
         && Lowercase == other.Lowercase
         && Italic == other.Italic
         && TextColor == other.TextColor
+        && TextColorFromArt == other.TextColorFromArt
+        && EffectColorFromArt == other.EffectColorFromArt
+        && EffectPulse == other.EffectPulse
         && UnsungOpacity.Equals(other.UnsungOpacity)
         && Effect == other.Effect
         && EffectRadius.Equals(other.EffectRadius)

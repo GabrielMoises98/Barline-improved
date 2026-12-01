@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using Barline.Audio;
@@ -231,7 +233,11 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         // visualizer never sees its color change and needs no notification.
         Bars.BarBrush = _barColor.Brush;
 
+        ApplyVisualizerPlacement();
         ApplyBarCount();
+        ApplyFloat();
+        ApplyGlows();
+        ApplyControlsPlacement();
 
         PreviousButton.Click += (_, _) => _ = _media.SkipPreviousAsync();
         PlayPauseButton.Click += (_, _) => _ = _media.TogglePlayPauseAsync();
@@ -243,7 +249,11 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         _settings.Changed += (_, _) =>
         {
             ApplyBarColor();
+            ApplyVisualizerPlacement();
             ApplyBarCount();
+            ApplyFloat();
+            ApplyGlows();
+            ApplyControlsPlacement();
 
             // Turning lyrics on mid-track has to start a lookup that would otherwise
             // not happen until the next song, and turning them off has to take the
@@ -263,6 +273,16 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         // triggers it. SizeChanged covers first layout and DPI changes.
         TitleText.SizeChanged += (_, _) => UpdateTextFades();
         ArtistText.SizeChanged += (_, _) => UpdateTextFades();
+
+        // Clip the text only where it has to be clipped: at the right edge, where it
+        // meets the bars or the transport controls. A plain ClipToBounds also cut the
+        // top and bottom at the height of the title and artist, which chopped a larger
+        // lyric, its glow, and descenders and accents that reach past the line box.
+        TextArea.SizeChanged += (_, _) => UpdateTextClip();
+
+        // The taskbar's height decides how many lyric lines fit.
+        Root.SizeChanged += (_, e) => { if (e.HeightChanged) ApplyLyricSize(); };
+        UpdateTextClip();
 
         ApplyTheme();
         ApplyLyricAppearance();
@@ -341,7 +361,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
         TransportPanel.IsHitTestVisible = hovered;
         Fade(TransportPanel, hovered ? 1d : 0d);
-        Fade(Bars, hovered ? 0d : 1d);
+        Fade(Bars, hovered ? 0d : BarsOpacity);
 
         // The transport controls are about to occupy the right zone, so the text gives
         // it back for as long as they are there.
@@ -380,6 +400,188 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         Fade(LyricsLayer, showLyrics ? 1d : 0d);
         Fade(TitleText, showLyrics ? 0d : 1d);
         Fade(ArtistText, showLyrics ? 0d : 1d);
+
+        // The text on screen just changed from one layer to the other, so the edge fade,
+        // the bars that follow it and a text-matched bar count all need asking again.
+        UpdateTextFades();
+        UpdateWordSweep();
+    }
+
+    // ---- Bars that follow the text -------------------------------------------
+
+    private bool BarsFollowText =>
+        _settings.Current.VisualizerPlacement == VisualizerPlacement.AfterText;
+
+    /// <summary>
+    /// Widest the text may get while the bars follow it: the whole of the text and
+    /// right-zone space, less the row of bars and the gap in front of it.
+    /// </summary>
+    private double FollowingTextWidth =>
+        Math.Max(40d, WideTextWidth - Bars.Width - _settings.Current.VisualizerGap);
+
+    /// <summary>Current left offset of the bars in follow mode, animation aside.</summary>
+    private double _barsOffset = double.NaN;
+
+    /// <summary>
+    /// The text's width with the bars in their fixed place: what the right-hand zone
+    /// leaves, or less when the row is longer than the zone.
+    /// </summary>
+    private double FixedTextWidth =>
+        Math.Max(40d, WideTextWidth - Math.Max(RightZoneWidth, Bars.Width + 6d));
+
+    private bool BarsBehind =>
+        _settings.Current.VisualizerPlacement == VisualizerPlacement.Behind;
+
+    /// <summary>The bars' opacity from the settings, 0..1.</summary>
+    private double BarsOpacity => _settings.Current.VisualizerOpacity / 100d;
+
+    /// <summary>
+    /// Puts the bars in their fixed zone, after the text, or spread behind the whole
+    /// widget, as the setting says.
+    /// </summary>
+    private void ApplyVisualizerPlacement()
+    {
+        var growth = _settings.Current.VisualizerGrowth;
+        Bars.Growth = growth;
+
+        if (BarsBehind)
+        {
+            // Across the whole row and under everything in it, flush against the
+            // taskbar edge they grow from.
+            Grid.SetColumn(Bars, 0);
+            Grid.SetColumnSpan(Bars, 3);
+            Panel.SetZIndex(Bars, -1);
+            Bars.HorizontalAlignment = _settings.Current.VisualizerAlignment switch
+            {
+                VisualizerAlignment.Left => HorizontalAlignment.Left,
+                VisualizerAlignment.Right => HorizontalAlignment.Right,
+                _ => HorizontalAlignment.Center,
+            };
+            Bars.VerticalAlignment = growth switch
+            {
+                VisualizerGrowth.Up => VerticalAlignment.Bottom,
+                VisualizerGrowth.Down => VerticalAlignment.Top,
+                _ => VerticalAlignment.Center,
+            };
+            // Reach out past the widget's own inner margin, so a row anchored to an end
+            // is flush with the edge of the widget, and so of the taskbar, rather than
+            // starting where the cover does. Centered rows are unaffected.
+            Bars.BeginAnimation(MarginProperty, null);
+            Bars.Margin = new Thickness(-RootMarginLeft, 0, -RootMarginRight, 0);
+            _barsOffset = double.NaN;
+            return;
+        }
+
+        Panel.SetZIndex(Bars, 0);
+        Bars.VerticalAlignment = VerticalAlignment.Center;
+
+        if (BarsFollowText)
+        {
+            Grid.SetColumn(Bars, 1);
+            Grid.SetColumnSpan(Bars, 2);
+            Bars.HorizontalAlignment = HorizontalAlignment.Left;
+            _barsOffset = double.NaN;
+            UpdateBarsPlacement(animate: false);
+        }
+        else
+        {
+            // Centered in the right-hand zone while the row fits it; a longer row is
+            // kept against the widget's right edge and reaches back toward the text,
+            // which gives way by the same amount (see FixedTextWidth).
+            Grid.SetColumn(Bars, 1);
+            Grid.SetColumnSpan(Bars, 2);
+            Bars.HorizontalAlignment = HorizontalAlignment.Right;
+            Bars.BeginAnimation(MarginProperty, null);
+            Bars.Margin = new Thickness(0, 0, Math.Max(0d, (RightZoneWidth - Bars.Width) / 2d), 0);
+            _barsOffset = double.NaN;
+        }
+    }
+
+    /// <summary>
+    /// In follow mode, moves the bars to just past the end of the text on screen.
+    /// </summary>
+    /// <remarks>
+    /// Measured against the lyric when it is the layer showing, and against the longer
+    /// of the title and artist otherwise, and never past the width the text is allowed,
+    /// so a clipped line still leaves the bars where they fit.
+    /// </remarks>
+    /// <summary>How far the bars are currently pushed down to meet the lyric's letters.</summary>
+    private double _barsDrop;
+
+    /// <summary>
+    /// How far below the middle of its line box the lyric's letters actually sit.
+    /// </summary>
+    /// <remarks>
+    /// The line box is centered in the widget, but the ink is not centered in the line
+    /// box: the space under the baseline for descenders, and lowercase letters being
+    /// shorter than capitals, put the visible text lower. Bars centered on the box
+    /// therefore looked too high beside it. This takes the middle of the letters as
+    /// halfway between the x-height and cap-height centers, from the font's own
+    /// metrics. Only for a single line; a wrapped block is centered as a whole.
+    /// </remarks>
+    private double LyricInkDrop()
+    {
+        // Wrapped, by running out of width or by being split over two lines on purpose.
+        if (_lyricMaxLines >= 2 &&
+            MeasureTextWidth(LyricsText, _shownLyric) > Math.Min(_textWidth, LyricsText.MaxWidth) + 1d)
+            return 0d;
+
+        var family = LyricsText.FontFamily;
+        double size = LyricsText.FontSize;
+        double lineHeight = LyricsText.LineHeight > 0 ? LyricsText.LineHeight : size * family.LineSpacing;
+
+        var typeface = new Typeface(family, LyricsText.FontStyle, LyricsText.FontWeight, LyricsText.FontStretch);
+
+        // With BlockLineHeight, WPF places the baseline at the same proportion of the
+        // line height as the font's own baseline sits in its natural line spacing.
+        double baseline = family.LineSpacing > 0
+            ? lineHeight * (family.Baseline / family.LineSpacing)
+            : lineHeight * 0.8d;
+
+        double inkMiddle = baseline - (size * (typeface.CapsHeight + typeface.XHeight) / 4d);
+
+        return Math.Round(inkMiddle - (lineHeight / 2d), 1);
+    }
+
+    private void UpdateBarsPlacement(bool animate)
+    {
+        if (!BarsFollowText) return;
+
+        double textWidth = _lyricShown == true
+            ? MeasureLyricWidth()
+            : Math.Max(MeasureTextWidth(TitleText), MeasureTextWidth(ArtistText));
+
+        double offset = TextMarginLeft
+            + Math.Min(textWidth, FollowingTextWidth)
+            + _settings.Current.VisualizerGap;
+
+        double drop = _lyricShown == true ? LyricInkDrop() : 0d;
+
+        if (!double.IsNaN(_barsOffset) &&
+            Math.Abs(offset - _barsOffset) < 0.5d &&
+            Math.Abs(drop - _barsDrop) < 0.5d) return;
+
+        bool first = double.IsNaN(_barsOffset);
+        _barsOffset = offset;
+        _barsDrop = drop;
+
+        // Shifted down by the drop: equal and opposite top and bottom margins move a
+        // centered element without changing the space it is given.
+        var target = new Thickness(offset, drop, 0, -drop);
+
+        if (animate && !first)
+        {
+            var animation = new ThicknessAnimation(target, TimeSpan.FromMilliseconds(Motion.NormalMs))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            };
+            Bars.BeginAnimation(MarginProperty, animation);
+        }
+        else
+        {
+            Bars.BeginAnimation(MarginProperty, null);
+            Bars.Margin = target;
+        }
     }
 
     /// <summary>
@@ -394,7 +596,12 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
     {
         // The transport controls always win: they are drawn in that space, and text
         // running under them would be unreadable and look broken.
-        double target = !_visualizerEnabled && !_hovered ? WideTextWidth : AvailableTextWidth;
+        double target =
+            _hovered ? (ControlsFollowText ? HoveredFollowingTextWidth : AvailableTextWidth)
+            : !_visualizerEnabled ? WideTextWidth
+            : BarsBehind ? WideTextWidth
+            : BarsFollowText ? FollowingTextWidth
+            : FixedTextWidth;
 
         if (animate && Math.Abs(target - _textWidth) < 0.5d) return;
         _textWidth = target;
@@ -533,7 +740,32 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         Apply(_tracker.Current);
 
         if (artChanged)
+        {
+            UpdateLyricArtColor();
             AlbumArtChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Works out the album art's color for lyrics that take their text or glow color
+    /// from it: the same seed the bars use, made readable against the taskbar the same
+    /// way. Restyles the widget and the panel only when it actually changes.
+    /// </summary>
+    private void UpdateLyricArtColor()
+    {
+        Color? color = null;
+
+        if (AlbumArtPalette.TryExtractSeed(_track?.AlbumArt) is { } seed)
+            color = Legibility.TryCoerce(seed, _theme.BackdropEstimate, !_theme.IsLight) ?? seed;
+
+        if (color == LyricsTypography.ArtColor) return;
+        LyricsTypography.ArtColor = color;
+
+        ApplyLyricAppearance();
+        _panel?.RefreshAppearance();
+
+        // The title and cover glows take the cover's color too.
+        ApplyGlows();
     }
 
     /// <summary>
@@ -544,32 +776,268 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
     /// </summary>
     private void UpdateTextFades()
     {
-        _edgeFade ??= (Brush)FindResource("EdgeFade");
+        if (_edgeFade is null) UpdateTextClip();
 
-        bool overflows =
-            MeasureTextWidth(TitleText) > _textWidth + 1d ||
-            MeasureTextWidth(ArtistText) > _textWidth + 1d ||
-            MeasureTextWidth(LyricsText) > _textWidth + 1d;
+        // Only the layer on screen counts. Asking all three faded a lyric that fit,
+        // because the title hidden behind it was too long.
+        bool overflows = _lyricShown == true
+            ? LyricOverflows()
+            : MeasureTextWidth(TitleText) > _textWidth + 1d ||
+              MeasureTextWidth(ArtistText) > _textWidth + 1d;
 
         TextArea.OpacityMask = overflows ? _edgeFade : null;
+
+        UpdateBarsPlacement(animate: true);
+        UpdateTextMatchedBars();
+        UpdateControlsPlacement();
     }
 
-    private static double MeasureTextWidth(TextBlock line)
+    /// <summary>
+    /// Room left above, below and to the left of the text area before anything is cut.
+    /// The window is the taskbar's height, so in practice nothing vertical is lost; the
+    /// left side reaches into the gap beside the album art for italic overhang and glow.
+    /// </summary>
+    private const double TextClipSlackVertical = 40d;
+    private const double TextClipSlackLeft = TextMarginLeft - 2d;
+
+    private void UpdateTextClip()
+    {
+        double width = TextArea.ActualWidth;
+        double height = TextArea.ActualHeight;
+
+        TextArea.Clip = new RectangleGeometry(new Rect(
+            -TextClipSlackLeft,
+            -TextClipSlackVertical,
+            width + TextClipSlackLeft,
+            height + (2d * TextClipSlackVertical)));
+
+        // The overflow fade is pinned in absolute coordinates to the visible width. A
+        // relative gradient maps to the content's bounds, and without ClipToBounds those
+        // run to the end of an overflowing line, which would put the fade off screen.
+        _edgeFade = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.82d),
+                new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 1d),
+            },
+            new Point(0, 0),
+            new Point(Math.Max(1d, width), 0))
+        {
+            MappingMode = BrushMappingMode.Absolute,
+        };
+
+        if (TextArea.OpacityMask is not null) TextArea.OpacityMask = _edgeFade;
+    }
+
+    /// <param name="text">
+    /// What the line shows, when it is built from runs and its own Text does not say.
+    /// </param>
+    private static double MeasureTextWidth(TextBlock line, string? text = null) =>
+        Format(line, text ?? line.Text).WidthIncludingTrailingWhitespace;
+
+    private static FormattedText Format(TextBlock line, string text)
     {
         var typeface = new Typeface(line.FontFamily, line.FontStyle, line.FontWeight, line.FontStretch);
         double pixelsPerDip = VisualTreeHelper.GetDpi(line).PixelsPerDip;
 
-        var formatted = new FormattedText(
-            line.Text,
+        return new FormattedText(
+            text,
             CultureInfo.CurrentUICulture,
             line.FlowDirection,
             typeface,
             line.FontSize,
             Brushes.Black,
             pixelsPerDip);
-
-        return formatted.WidthIncludingTrailingWhitespace;
     }
+
+    // ---- Wrapping the lyric ------------------------------------------------
+
+    /// <summary>How many lines of lyric fit in the widget's height, at the current size.</summary>
+    private int _lyricMaxLines = 1;
+
+    /// <summary>
+    /// Lets the lyric wrap onto as many lines as fit in the taskbar's height, when the
+    /// type is small enough for two or more. At a size where only one fits it stays on
+    /// one line and fades out at the edge, as before.
+    /// </summary>
+    /// <summary>Smallest size shrink-to-fit will go to before giving up and trimming.</summary>
+    private const double MinFitFontSize = 8d;
+
+    /// <summary>Height the lyric can use: the widget's, less a little breathing room.</summary>
+    private double LyricHeightAvailable =>
+        Math.Max(0d, (Root.ActualHeight > 0 ? Root.ActualHeight : ActualHeight) - 4d);
+
+    /// <summary>How many lines of a given line height fit in the widget.</summary>
+    private int LinesThatFit(double lineHeight) =>
+        lineHeight > 0 && LyricHeightAvailable > 0
+            ? Math.Max(1, (int)Math.Floor(LyricHeightAvailable / lineHeight))
+            : 1;
+
+    /// <summary>The width the lyric has whenever it is on screen (never while hovered).</summary>
+    private double LyricWidthAvailable =>
+        !_visualizerEnabled ? WideTextWidth
+        : BarsBehind ? WideTextWidth
+        : BarsFollowText ? FollowingTextWidth
+        : FixedTextWidth;
+
+    /// <summary>
+    /// Sizes the lyric for the line on screen: the style's own size, or with
+    /// shrink-to-fit on, the largest size up to it at which the whole line fits, on one
+    /// line or wrapped onto as many as the height allows. Then lays it out to match.
+    /// </summary>
+    private void ApplyLyricSize()
+    {
+        var settings = _settings.Current;
+        double size = settings.LyricsStyle.FontSize;
+
+        bool twoLines = settings.LyricsPreferTwoLines && WordCount(_shownLyric) >= 2;
+
+        // Two lines need a size at which two fit the taskbar's height. Shrinking to fit
+        // is what is allowed to go there; without it the style's own size stands, and
+        // two lines happen only if it is already small enough.
+        if (twoLines && settings.LyricsShrinkToFit)
+            size = Math.Min(size, LargestSizeForTwoLines(size));
+
+        if (settings.LyricsShrinkToFit && _shownLyric.Length > 0)
+            size = FitFontSize(size);
+
+        double lineHeight = Math.Round(size * 1.3d);
+
+        foreach (var block in new[] { LyricsText, LyricsHalo })
+        {
+            block.FontSize = size;
+            block.LineHeight = lineHeight;
+        }
+
+        ApplyLyricWrapping();
+        ApplyBalancedLines(twoLines);
+    }
+
+    private static int WordCount(string text) =>
+        text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+
+    /// <summary>The largest size, up to the given one, at which two lines fit the height.</summary>
+    private double LargestSizeForTwoLines(double largest)
+    {
+        for (double size = largest; size > MinFitFontSize; size -= 0.5d)
+        {
+            if (LinesThatFit(Math.Round(size * 1.3d)) >= 2) return size;
+        }
+
+        return MinFitFontSize;
+    }
+
+    /// <summary>
+    /// Splits the lyric over two lines of about equal width, when asked to and when two
+    /// fit, by narrowing the text to the wider of the two halves.
+    /// </summary>
+    /// <remarks>
+    /// The break goes at the word boundary that makes the longer half shortest, which is
+    /// what reads as balanced. Left-aligned, so the narrowed text stays where the line
+    /// would have started.
+    /// </remarks>
+    private void ApplyBalancedLines(bool twoLines)
+    {
+        double width = double.PositiveInfinity;
+
+        if (twoLines && _lyricMaxLines >= 2)
+        {
+            string[] words = _shownLyric.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            double best = double.PositiveInfinity;
+
+            for (int split = 1; split < words.Length; split++)
+            {
+                double first = Format(LyricsText, string.Join(' ', words[..split])).Width;
+                double second = Format(LyricsText, string.Join(' ', words[split..])).Width;
+                best = Math.Min(best, Math.Max(first, second));
+            }
+
+            if (!double.IsInfinity(best))
+                width = Math.Min(best + 2d, Math.Max(1d, _textWidth));
+        }
+
+        foreach (var block in new[] { LyricsText, LyricsHalo })
+        {
+            block.MaxWidth = width;
+            block.HorizontalAlignment = HorizontalAlignment.Left;
+        }
+
+        // The width the bars and the text-matched count measure has just changed.
+        UpdateTextFades();
+    }
+
+    private double FitFontSize(double largest)
+    {
+        double width = LyricWidthAvailable;
+
+        for (double size = largest; size > MinFitFontSize; size -= 0.5d)
+        {
+            if (Fits(size, width)) return size;
+        }
+
+        return Math.Min(largest, MinFitFontSize);
+    }
+
+    private bool Fits(double size, double width)
+    {
+        double lineHeight = Math.Round(size * 1.3d);
+        int lines = LinesThatFit(lineHeight);
+
+        var formatted = Format(LyricsText, _shownLyric);
+        formatted.SetFontSize(size);
+
+        if (lines < 2)
+            return formatted.WidthIncludingTrailingWhitespace <= width + 0.5d;
+
+        formatted.MaxTextWidth = Math.Max(1d, width);
+        formatted.LineHeight = lineHeight;
+
+        // A word too long for the width overhangs rather than breaking, so the width is
+        // checked as well as the height.
+        return formatted.Height <= (lines * lineHeight) + 0.5d
+            && formatted.Width <= width + 0.5d;
+    }
+
+    private void ApplyLyricWrapping()
+    {
+        double lineHeight = LyricsText.LineHeight > 0 ? LyricsText.LineHeight : LyricsText.FontSize * 1.3d;
+        int lines = LinesThatFit(lineHeight);
+        _lyricMaxLines = lines;
+
+        bool wrap = lines >= 2;
+
+        foreach (var block in new[] { LyricsText, LyricsHalo })
+        {
+            block.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            block.TextTrimming = wrap ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+            block.MaxHeight = wrap ? lines * lineHeight : double.PositiveInfinity;
+        }
+
+        UpdateTextFades();
+    }
+
+    /// <summary>
+    /// Width of the lyric as drawn: its single-line width, or the widest of its wrapped
+    /// lines when it wraps.
+    /// </summary>
+    private double MeasureLyricWidth()
+    {
+        if (_lyricMaxLines < 2) return MeasureTextWidth(LyricsText, _shownLyric);
+        if (_shownLyric.Length == 0) return 0d;
+
+        var formatted = Format(LyricsText, _shownLyric);
+        formatted.MaxTextWidth = Math.Max(1d, Math.Min(_textWidth, LyricsText.MaxWidth));
+        formatted.MaxLineCount = _lyricMaxLines;
+        formatted.Trimming = TextTrimming.CharacterEllipsis;
+
+        if (LyricsText.LineHeight > 0) formatted.LineHeight = LyricsText.LineHeight;
+
+        return formatted.Width;
+    }
+
+    /// <summary>Whether the lyric runs past its width; never, once it wraps.</summary>
+    private bool LyricOverflows() =>
+        _lyricMaxLines < 2 && MeasureTextWidth(LyricsText, _shownLyric) > _textWidth + 1d;
 
     private void ApplyTheme()
     {
@@ -585,6 +1053,9 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         // Every color mode is theme-dependent: the default token switches outright,
         // and the corrected modes are measured against the new taskbar material.
         ApplyBarColor();
+
+        // So is the lyric's album-art color.
+        UpdateLyricArtColor();
     }
 
     // ---- Lyrics ------------------------------------------------------------
@@ -640,6 +1111,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
         var style = _settings.Current.LyricsStyle;
         string line = string.Empty;
+        int index = -1;
 
         // Only timed lyrics can follow playback, and only the inline mode draws them
         // here — in panel mode the widget keeps showing the title.
@@ -648,25 +1120,608 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
             _settings.Current.LyricsEnabled &&
             style.Display == LyricsDisplayMode.Inline)
         {
-            int index = document.IndexAt(_media.Clock.PositionAt(DateTimeOffset.UtcNow));
+            index = document.IndexAt(LyricPosition() + LyricsTypography.LineLead(_settings.Current));
             if (index >= 0) line = document.Lines[index].Text;
         }
 
         line = LyricsTypography.Present(line, style);
+        if (line.Length == 0) index = -1;
 
-        if (line != _lyricLine)
+        // The index as well as the text: a chorus repeats its lines word for word, and
+        // in word mode each repeat needs its own timing.
+        if (line != _lyricLine || index != _lyricIndex)
         {
             _lyricLine = line;
-            LyricsText.Text = line;
-            LyricsHalo.Text = line;
-
-            UpdateTextFades();
+            _lyricIndex = index;
+            ShowLyric(line, index);
         }
 
         // Outside the guard on purpose. Which layer should be showing does not depend
         // only on the text: moving lyrics to the panel and pausing both leave the line
         // exactly as it was and still mean the title belongs back on screen.
         UpdateTextLayer();
+        UpdateWordSweep();
+        UpdateGlowPulse();
+    }
+
+    // ---- Media controls --------------------------------------------------------
+
+    /// <summary>Width of the three transport buttons side by side.</summary>
+    private const double TransportWidth = 84d;
+
+    private bool ControlsFollowText =>
+        _settings.Current.ControlsPlacement == VisualizerPlacement.AfterText;
+
+    /// <summary>
+    /// The title's width while hovered with the controls following it: the whole text
+    /// and right-hand space, less the controls and the gap before them.
+    /// </summary>
+    private double HoveredFollowingTextWidth =>
+        Math.Max(40d, WideTextWidth - TransportWidth - _settings.Current.VisualizerGap);
+
+    /// <summary>Puts the controls in their fixed spot, or after the title.</summary>
+    private void ApplyControlsPlacement()
+    {
+        if (ControlsFollowText)
+        {
+            Grid.SetColumn(TransportPanel, 1);
+            Grid.SetColumnSpan(TransportPanel, 2);
+            TransportPanel.HorizontalAlignment = HorizontalAlignment.Left;
+            UpdateControlsPlacement();
+        }
+        else
+        {
+            Grid.SetColumn(TransportPanel, 2);
+            Grid.SetColumnSpan(TransportPanel, 1);
+            TransportPanel.HorizontalAlignment = HorizontalAlignment.Center;
+            TransportPanel.Margin = new Thickness(0);
+        }
+
+        ApplyTextWidth(animate: false);
+    }
+
+    /// <summary>
+    /// In follow mode, sets the controls just past the end of the title or artist,
+    /// whichever is longer, since that is what shows while they do.
+    /// </summary>
+    private void UpdateControlsPlacement()
+    {
+        if (!ControlsFollowText) return;
+
+        double title = Math.Max(MeasureTextWidth(TitleText), MeasureTextWidth(ArtistText));
+        double offset = TextMarginLeft
+            + Math.Min(title, HoveredFollowingTextWidth)
+            + _settings.Current.VisualizerGap;
+
+        TransportPanel.Margin = new Thickness(offset, 0, 0, 0);
+    }
+
+    /// <summary>
+    /// Colors the play controls from the cover, readable against the taskbar, or hands
+    /// them back to the theme.
+    /// </summary>
+    private void ApplyControlColors()
+    {
+        var buttons = new[] { PreviousButton, PlayPauseButton, NextButton };
+
+        if (_settings.Current.ControlsArtColor && LyricsTypography.ArtColor is { } color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+
+            foreach (var button in buttons) button.Foreground = brush;
+        }
+        else
+        {
+            foreach (var button in buttons) button.ClearValue(ForegroundProperty);
+        }
+    }
+
+    // ---- Title and cover glow ------------------------------------------------
+
+    /// <summary>
+    /// Puts a soft glow around the title and artist and around the cover, or takes it
+    /// off, as the settings say.
+    /// </summary>
+    /// <remarks>
+    /// A drop shadow with no offset, which leaves the text and the cover themselves sharp
+    /// and draws only the halo behind them. Colored from the cover, made readable against
+    /// the taskbar the same way the lyrics' album-art color is, and white when there is
+    /// no cover to take a color from.
+    /// </remarks>
+    private void ApplyGlows()
+    {
+        var settings = _settings.Current;
+        var color = LyricsTypography.ArtColor ?? Colors.White;
+
+        Effect? Glow(bool on, double opacity) => on
+            ? new DropShadowEffect
+            {
+                ShadowDepth = 0d,
+                BlurRadius = settings.GlowSize,
+                Color = color,
+                Opacity = opacity,
+                RenderingBias = RenderingBias.Quality,
+            }
+            : null;
+
+        double strength = settings.GlowStrength / 100d;
+
+        // The cover is a solid square, so the same shadow is far denser around it than
+        // around thin letters; it gets a little over half the text's share to read alike.
+        TitleText.Effect = Glow(settings.TitleGlow, strength);
+        ArtistText.Effect = Glow(settings.TitleGlow, strength * 0.8d);
+        ArtHost.Effect = Glow(settings.CoverGlow, strength * 0.6d);
+
+        ApplyControlColors();
+    }
+
+    // ---- Floating ----------------------------------------------------------
+
+    private bool _floating;
+    private bool _floatBehind;
+
+    /// <summary>How far each element rises and sinks either side of rest, in logical pixels.</summary>
+    private const double FloatAmplitude = 2d;
+
+    /// <summary>One full rise and fall.</summary>
+    private static readonly TimeSpan FloatPeriod = TimeSpan.FromSeconds(3.6d);
+
+    /// <summary>
+    /// One full tilt one way and back. Deliberately not a multiple of the bob, so the
+    /// two drift against each other and the motion never settles into an obvious loop.
+    /// </summary>
+    private static readonly TimeSpan TiltPeriod = TimeSpan.FromSeconds(5.3d);
+
+    /// <summary>How far behind the element before it each one moves.</summary>
+    private static readonly TimeSpan FloatStagger = TimeSpan.FromSeconds(0.35d);
+
+    /// <summary>
+    /// Sets the cover, the text and the bars each bobbing and tilting, a beat behind the
+    /// one before, or puts them all back at rest.
+    /// </summary>
+    /// <remarks>
+    /// The stagger turns three things moving into one wave running along the widget,
+    /// left to right. Each tilts by a different amount — the small cover and the bars
+    /// most, the long line of text least, since a degree at the end of 200 pixels is
+    /// already a visible lean. All composition animations: no per-frame work of ours,
+    /// though the window is redrawn while they run.
+    /// </remarks>
+    private void ApplyFloat()
+    {
+        bool wanted = _settings.Current.WidgetFloat;
+        bool behind = BarsBehind;
+
+        if (wanted == _floating && behind == _floatBehind) return;
+        _floating = wanted;
+        _floatBehind = behind;
+
+        // Elements, in the order the wave reaches them, with how far each one tilts.
+        var parts = new (UIElement Element, double Tilt, int Order)[]
+        {
+            (ArtHost, 3d, 0),
+            (TextArea, 1.2d, 1),
+            (Bars, 4d, 2),
+            (TransportPanel, 2d, 2),
+        };
+
+        foreach (var (element, tilt, order) in parts)
+        {
+            // Bars spread behind the widget are part of the taskbar's edge, not
+            // something hovering over it, so they stay put while the rest floats.
+            if (!wanted || (behind && ReferenceEquals(element, Bars)))
+            {
+                element.RenderTransform = null;
+                continue;
+            }
+
+            var rotate = new RotateTransform();
+            var translate = new TranslateTransform();
+            element.RenderTransformOrigin = new Point(0.5d, 0.5d);
+            element.RenderTransform = new TransformGroup { Children = { rotate, translate } };
+
+            var delay = TimeSpan.FromTicks(FloatStagger.Ticks * order);
+
+            translate.BeginAnimation(TranslateTransform.YProperty,
+                Swing(FloatAmplitude, FloatPeriod, delay));
+
+            // The tilt starts a quarter-turn out of step with the bob, so an element
+            // leans as it rises rather than both peaking together.
+            rotate.BeginAnimation(RotateTransform.AngleProperty,
+                Swing(tilt, TiltPeriod, delay + TimeSpan.FromTicks(TiltPeriod.Ticks / 4)));
+        }
+    }
+
+    /// <summary>
+    /// An endless sine swing between minus and plus an amplitude, starting from rest.
+    /// </summary>
+    /// <remarks>
+    /// Keyframes rather than a from/to animation, because a from/to swing begins at one
+    /// extreme: each element would jump there the moment its delay ran out. This one
+    /// leaves from zero, the way a sine does, so a staggered start is seamless.
+    /// </remarks>
+    private static DoubleAnimationUsingKeyFrames Swing(double amplitude, TimeSpan period, TimeSpan delay)
+    {
+        TimeSpan At(double fraction) => TimeSpan.FromTicks((long)(period.Ticks * fraction));
+
+        var swing = new DoubleAnimationUsingKeyFrames
+        {
+            BeginTime = delay,
+            Duration = period,
+            RepeatBehavior = RepeatBehavior.Forever,
+        };
+
+        swing.KeyFrames.Add(new EasingDoubleKeyFrame(amplitude, KeyTime.FromTimeSpan(At(0.25d)),
+            new SineEase { EasingMode = EasingMode.EaseOut }));
+        swing.KeyFrames.Add(new EasingDoubleKeyFrame(-amplitude, KeyTime.FromTimeSpan(At(0.75d)),
+            new SineEase { EasingMode = EasingMode.EaseInOut }));
+        swing.KeyFrames.Add(new EasingDoubleKeyFrame(0d, KeyTime.FromTimeSpan(period),
+            new SineEase { EasingMode = EasingMode.EaseIn }));
+
+        return swing;
+    }
+
+    // ---- Glow that pulses with the beat ------------------------------------
+
+    private bool _pulsing;
+    private double _pulse;
+    private double[] _pulseLevels = [];
+    private TimeSpan _pulseLast;
+
+    /// <summary>
+    /// Runs the per-frame pulse only while it shows: glow on and set to pulse, lyrics
+    /// on, and something playing. Stopping it puts the glow back to steady.
+    /// </summary>
+    private void UpdateGlowPulse()
+    {
+        var style = _settings.Current.LyricsStyle;
+
+        bool wanted =
+            style.EffectPulse &&
+            style.Effect == LyricsEffect.Glow &&
+            _settings.Current.LyricsEnabled &&
+            _track?.IsPlaying == true;
+
+        if (wanted == _pulsing) return;
+        _pulsing = wanted;
+
+        if (wanted)
+        {
+            _pulseLast = TimeSpan.Zero;
+            CompositionTarget.Rendering += OnPulseRendering;
+        }
+        else
+        {
+            CompositionTarget.Rendering -= OnPulseRendering;
+            _pulse = 0d;
+            ApplyPulse(null);
+        }
+    }
+
+    /// <summary>
+    /// Follows the loudest of the lowest third of the bands — the bass — with a quick
+    /// rise and a slower fall, so each hit swells the glow and it settles in between.
+    /// </summary>
+    private void OnPulseRendering(object? sender, EventArgs e)
+    {
+        if (e is not RenderingEventArgs args || args.RenderingTime == _pulseLast) return;
+
+        double dt = _pulseLast == TimeSpan.Zero
+            ? 1d / 60d
+            : Math.Clamp((args.RenderingTime - _pulseLast).TotalSeconds, 1d / 240d, 0.25d);
+        _pulseLast = args.RenderingTime;
+
+        int bands = Math.Max(1, _analyzer.BandCount);
+        if (_pulseLevels.Length != bands) _pulseLevels = new double[bands];
+
+        double target = 0d;
+        if (_analyzer.TryGetLevels(_pulseLevels))
+        {
+            int bass = Math.Max(1, bands / 3);
+            for (int i = 0; i < bass; i++)
+                target = Math.Max(target, _pulseLevels[i]);
+        }
+
+        double tau = target > _pulse ? 0.04d : 0.25d;
+        _pulse += (target - _pulse) * (1d - Math.Exp(-dt / tau));
+
+        ApplyPulse(_pulse);
+    }
+
+    private void ApplyPulse(double? level)
+    {
+        LyricsTypography.Pulse(LyricsHalo, _settings.Current.LyricsStyle, level);
+        _panel?.ApplyGlowPulse(level);
+    }
+
+    /// <summary>The playback position lyrics follow: the player's, shifted by the offset setting.</summary>
+    private TimeSpan LyricPosition() =>
+        _media.Clock.PositionAt(DateTimeOffset.UtcNow)
+        - TimeSpan.FromMilliseconds(_settings.Current.LyricsOffsetMs);
+
+    // ---- Word-by-word in the widget ---------------------------------------
+
+    /// <summary>Index of the line on screen in the current document, or -1.</summary>
+    private int _lyricIndex = -1;
+
+    /// <summary>The text actually on screen, which the bars and the overflow fade measure.</summary>
+    private string _shownLyric = string.Empty;
+
+    private IReadOnlyList<LyricWord> _lyricWords = [];
+    private Run[] _lyricRuns = [];
+    private int _activeLyricWord = -1;
+    private bool _lyricSweeping;
+    private readonly SolidColorBrush _activeLyricBrush = new();
+    private SolidColorBrush _sungBrush = new(Colors.White);
+    private SolidColorBrush _unsungBrush = new(Colors.White);
+
+    /// <summary>
+    /// Lays the line out as one run per word when word-by-word is on, so each can be
+    /// lit as it is sung, the same way the panel does it. Otherwise one plain line.
+    /// </summary>
+    private void BuildLyricRuns(string line, int index)
+    {
+        var document = _lyrics.Current;
+        var appearance = _settings.Current.LyricsStyle;
+
+        LyricsText.Inlines.Clear();
+        _lyricWords = [];
+        _lyricRuns = [];
+        _activeLyricWord = -1;
+
+        bool words =
+            _settings.Current.LyricsWordByWord &&
+            line.Length > 0 &&
+            index >= 0 &&
+            index < document.Lines.Count;
+
+        if (!words)
+        {
+            LyricsText.Text = line;
+            return;
+        }
+
+        var source = document.Lines[index];
+
+        // A file that timed its own words is always right; ours is an estimate.
+        _lyricWords = source.Words ?? WordTiming.Estimate(source.Text, source.Start, document.EndOf(index));
+        _lyricRuns = new Run[_lyricWords.Count];
+
+        _sungBrush = new SolidColorBrush(LyricsTypography.TextColor(appearance));
+        _unsungBrush = new SolidColorBrush(LyricsTypography.UnsungColor(appearance));
+
+        for (int i = 0; i < _lyricWords.Count; i++)
+        {
+            string word = LyricsTypography.Present(_lyricWords[i].Text, appearance);
+            _lyricRuns[i] = new Run(i + 1 < _lyricWords.Count ? word + " " : word)
+            {
+                Foreground = _unsungBrush,
+            };
+            LyricsText.Inlines.Add(_lyricRuns[i]);
+        }
+
+        PaintLyricWords();
+    }
+
+    /// <summary>Colors the words for the current moment: sung, being sung, still to come.</summary>
+    private void PaintLyricWords()
+    {
+        if (_lyricRuns.Length == 0) return;
+
+        // A word starts lighting at its own start, not ahead of it: a lead on top of
+        // the player's reported position made words visibly early.
+        var position = LyricPosition();
+
+        int active = -1;
+        for (int i = 0; i < _lyricWords.Count; i++)
+        {
+            if (_lyricWords[i].Start <= position) active = i;
+            else break;
+        }
+
+        if (active != _activeLyricWord)
+        {
+            _activeLyricWord = active;
+
+            for (int i = 0; i < _lyricRuns.Length; i++)
+            {
+                _lyricRuns[i].Foreground = i < active ? _sungBrush
+                    : i == active ? _activeLyricBrush
+                    : _unsungBrush;
+            }
+        }
+
+        if (active < 0) return;
+
+        // Ease each word from unsung to sung as it starts, quickly, rather than across
+        // its whole length: easing over the whole word only finished lighting it as the
+        // next word began, which read as the highlight running a word behind.
+        double progress = LyricsTypography.WordProgress(
+            position,
+            _lyricWords[active].Start,
+            active + 1 < _lyricWords.Count ? _lyricWords[active + 1].Start : null);
+
+        var a = _unsungBrush.Color;
+        var b = _sungBrush.Color;
+        _activeLyricBrush.Color = Color.FromArgb(
+            (byte)(a.A + ((b.A - a.A) * progress)),
+            (byte)(a.R + ((b.R - a.R) * progress)),
+            (byte)(a.G + ((b.G - a.G) * progress)),
+            (byte)(a.B + ((b.B - a.B) * progress)));
+    }
+
+    /// <summary>
+    /// Runs the per-frame paint only while it can change something: words on screen,
+    /// playing, and the lyric layer showing. Anything else costs nothing.
+    /// </summary>
+    private void UpdateWordSweep()
+    {
+        bool wanted =
+            _lyricRuns.Length > 0 &&
+            _track?.IsPlaying == true &&
+            _lyricShown == true &&
+            IsVisible;
+
+        if (wanted == _lyricSweeping) return;
+        _lyricSweeping = wanted;
+
+        if (wanted) CompositionTarget.Rendering += OnLyricRendering;
+        else CompositionTarget.Rendering -= OnLyricRendering;
+    }
+
+    private void OnLyricRendering(object? sender, EventArgs e) => PaintLyricWords();
+
+    /// <summary>Bumped on every swap, so a fade that was overtaken does nothing when it ends.</summary>
+    private int _lyricSwap;
+
+    /// <summary>The line waiting for the current fade-out to finish.</summary>
+    private string _pendingLyric = string.Empty;
+    private int _pendingLyricIndex = -1;
+
+    private bool _lyricFadingOut;
+
+    /// <summary>
+    /// Puts a new line on screen: faded out and back in when that is turned on and the
+    /// lyric is actually showing, and swapped outright otherwise.
+    /// </summary>
+    /// <remarks>
+    /// A change arriving while the old line is still fading out replaces what is
+    /// waiting rather than starting over, so a run of quick lines cannot stack fades.
+    /// </remarks>
+    private void ShowLyric(string line, int index)
+    {
+        var settings = _settings.Current;
+
+        bool animate =
+            settings.LyricsFadeEnabled &&
+            _lyricShown == true &&
+            _shownLyric.Length > 0;
+
+        if (!animate)
+        {
+            _lyricSwap++;
+            _lyricFadingOut = false;
+            LyricTransitions.Reset(LyricsSwap, 1d);
+            LyricTransitions.Reset(LyricsGhost, 0d);
+            SetLyricText(line, index);
+            return;
+        }
+
+        if (settings.LyricsFadeStyle != LyricsFadeStyle.Sequential)
+        {
+            Crossfade(line, index, TimeSpan.FromMilliseconds(settings.LyricsFadeMs), settings.LyricsFadeStyle);
+            return;
+        }
+
+        _pendingLyric = line;
+        _pendingLyricIndex = index;
+        if (_lyricFadingOut) return;
+
+        // Coming from a slide or crossfade: clear what they left behind.
+        LyricTransitions.Reset(LyricsGhost, 0d);
+        LyricTransitions.Reset(LyricsSwap, LyricsSwap.Opacity);
+
+        _lyricFadingOut = true;
+        int swap = ++_lyricSwap;
+        var half = TimeSpan.FromMilliseconds(settings.LyricsFadeMs / 2d);
+
+        var fadeOut = new DoubleAnimation(0d, half)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
+        };
+
+        fadeOut.Completed += (_, _) =>
+        {
+            if (swap != _lyricSwap) return;
+            _lyricFadingOut = false;
+
+            SetLyricText(_pendingLyric, _pendingLyricIndex);
+
+            LyricsSwap.BeginAnimation(OpacityProperty, new DoubleAnimation(0d, 1d, half)
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            });
+        };
+
+        LyricsSwap.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    /// <summary>
+    /// Swaps the line with the old one fading out over the new one fading in, at the
+    /// same time. The old line is frozen into the ghost layer as it looked, fully sung.
+    /// </summary>
+    /// <remarks>
+    /// A change arriving mid-crossfade simply starts a new one from where things are:
+    /// the ghost takes whatever is on screen now, so lines never pile up.
+    /// </remarks>
+    private void Crossfade(string line, int index, TimeSpan duration, LyricsFadeStyle style)
+    {
+        _lyricSwap++;
+        _lyricFadingOut = false;
+
+        double shown = LyricsSwap.Opacity;
+        LyricTransitions.Reset(LyricsSwap, shown);
+
+        CopyToGhost(LyricsText, GhostText, _shownLyric);
+        CopyToGhost(LyricsHalo, GhostHalo, _shownLyric);
+        GhostText.Foreground = new SolidColorBrush(LyricsTypography.TextColor(_settings.Current.LyricsStyle));
+
+        // Start the ghost at whatever the line was showing at, so cutting into a
+        // crossfade already under way does not flash.
+        double from = shown;
+        LyricTransitions.Reset(LyricsGhost, from);
+
+        if (style == LyricsFadeStyle.Slide)
+        {
+            SetLyricText(line, index);
+
+            double distance = Math.Max(6d, LyricsText.LineHeight * 0.6d);
+            LyricTransitions.Slide(LyricsSwap, LyricsGhost, distance, duration);
+            return;
+        }
+
+        LyricsGhost.BeginAnimation(OpacityProperty, new DoubleAnimation(from, 0d, duration)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+        });
+
+        SetLyricText(line, index);
+
+        LyricsSwap.BeginAnimation(OpacityProperty, new DoubleAnimation(0d, 1d, duration)
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
+        });
+    }
+
+    /// <summary>Freezes a text block's look and text into its ghost copy.</summary>
+    private static void CopyToGhost(TextBlock source, TextBlock ghost, string text)
+    {
+        ghost.Text = text;
+        ghost.FontFamily = source.FontFamily;
+        ghost.FontSize = source.FontSize;
+        ghost.FontWeight = source.FontWeight;
+        ghost.FontStyle = source.FontStyle;
+        ghost.LineHeight = source.LineHeight;
+        ghost.TextWrapping = source.TextWrapping;
+        ghost.TextTrimming = source.TextTrimming;
+        ghost.MaxHeight = source.MaxHeight;
+        ghost.MaxWidth = source.MaxWidth;
+        ghost.HorizontalAlignment = source.HorizontalAlignment;
+        ghost.Foreground = source.Foreground;
+        ghost.Effect = source.Effect;
+        ghost.Visibility = source.Visibility;
+    }
+
+    private void SetLyricText(string line, int index)
+    {
+        _shownLyric = line;
+        BuildLyricRuns(line, index);
+        LyricsHalo.Text = line;
+
+        // Sized per line: with shrink-to-fit a long line gets smaller and a short one
+        // goes back up. This also lays the text out and refreshes the fades and bars.
+        ApplyLyricSize();
+        UpdateWordSweep();
     }
 
     /// <summary>
@@ -700,6 +1755,12 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
         if (effect is not null)
             LyricsHalo.Foreground = new SolidColorBrush(LyricsTypography.EffectColor(appearance));
+
+        // Word colors and the word/phrase choice live in the runs, so the line on
+        // screen is rebuilt in place — without a fade, since it has not changed. One
+        // still fading out picks the new look up when it lands.
+        if (!_lyricFadingOut)
+            SetLyricText(_shownLyric, _lyricIndex);
     }
 
     private void ApplyBarColor() => _barColor.Update(_track?.AlbumArt);
@@ -711,8 +1772,68 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
     /// </summary>
     private void ApplyBarCount()
     {
-        int count = _settings.Current.VisualizerBarCount;
+        Bars.BarWidth = _settings.Current.VisualizerBarWidth;
+        Bars.BarGap = _settings.Current.VisualizerBarSpacing;
+        _analyzer.Contrast = _settings.Current.VisualizerContrast / 10d;
 
+        int count = MatchesText ? TextMatchedBarCount() : _settings.Current.VisualizerBarCount;
+
+        _analyzer.BandCount = count;
+        Bars.BarCount = count;
+
+        // A different row length moves where the bars sit in every placement.
+        ApplyVisualizerPlacement();
+        Bars.MaxBarHeight = _settings.Current.VisualizerHeight;
+        Bars.CornerRoundness = _settings.Current.VisualizerCornerRadius / 100d;
+
+        // Eased rather than set, so dragging the slider fades rather than flickers.
+        if (!_hovered) Fade(Bars, BarsOpacity);
+
+        // A different count is a different row width, which in follow mode changes
+        // how much room the text has.
+        ApplyTextWidth(animate: false);
+    }
+
+    // ---- Bars that match the text ------------------------------------------
+
+    private bool MatchesText => BarsBehind && _settings.Current.VisualizerMatchText;
+
+    /// <summary>
+    /// How many bars reach from where the row starts to the end of the text on screen,
+    /// plus one past it, capped at the bar count setting.
+    /// </summary>
+    /// <remarks>
+    /// Measured from the widget's left edge, where a row behind it starts when anchored
+    /// left, across the cover and the text to the end of whichever is showing: the lyric,
+    /// or the longer of the title and artist.
+    /// </remarks>
+    private int TextMatchedBarCount()
+    {
+        double text = _lyricShown == true
+            ? MeasureLyricWidth()
+            : Math.Max(MeasureTextWidth(TitleText), MeasureTextWidth(ArtistText));
+
+        double span = RootMarginLeft + ArtWidth + TextMarginLeft + Math.Min(text, _textWidth);
+
+        double gap = Bars.BarGap;
+        double pitch = Math.Max(0.5d, Bars.BarWidth + gap);
+
+        int count = (int)Math.Ceiling((span + gap) / pitch) + 1;
+
+        return Math.Clamp(count, WidgetSettings.MinBarCount, _settings.Current.VisualizerBarCount);
+    }
+
+    /// <summary>Re-counts the bars when the text they match has changed.</summary>
+    private void UpdateTextMatchedBars()
+    {
+        if (!MatchesText) return;
+
+        int count = TextMatchedBarCount();
+        if (count == Bars.BarCount) return;
+
+        // The analyzer first, so new bars are fed real audio on the frame they appear,
+        // and the spectrum is re-spread so the shorter or longer row still runs from
+        // bass to treble.
         _analyzer.BandCount = count;
         Bars.BarCount = count;
     }
