@@ -102,6 +102,7 @@ public partial class App : Application
         var analyzer = new LoopbackAnalyzer();
         var lyrics = new LyricsService(settings, Dispatcher, license.Premium);
         var window = new OverlayWindow(tracker, media, theme, analyzer, settings, lyrics);
+        FrameStats.Start();
 
         window.VisualizerEnabled = settings.Current.VisualizerEnabled;
 

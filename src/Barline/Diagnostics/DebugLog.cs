@@ -12,6 +12,9 @@ namespace Barline.Diagnostics;
 /// </summary>
 internal static class DebugLog
 {
+    /// <summary>Whether the debug log is on for this run.</summary>
+    public static bool IsEnabled => Enabled;
+
     private static readonly bool Enabled =
         Environment.GetEnvironmentVariable("BARLINE_DEBUG") == "1";
 

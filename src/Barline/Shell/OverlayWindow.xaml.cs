@@ -1714,6 +1714,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
     private void SetLyricText(string line, int index)
     {
+        DebugLog.Write($"lyric: line {index} ({line.Length} chars)");
         _shownLyric = line;
         BuildLyricRuns(line, index);
         LyricsHalo.Text = line;
@@ -1836,6 +1837,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         // bass to treble.
         _analyzer.BandCount = count;
         Bars.BarCount = count;
+        DebugLog.Write($"bars: matched text, now {count}");
     }
 
     // ---- Placement ---------------------------------------------------------
