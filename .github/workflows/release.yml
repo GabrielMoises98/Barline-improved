@@ -1,14 +1,10 @@
 name: Release
 
-# Tag a commit and push the tag; everything below follows from that. Nothing is
-# published without a further click: the GitHub release is created as a draft,
-# and both builds are left as workflow artifacts.
+# Push a version tag (v2.4.0, say) and this builds the app, runs the tests, and
+# publishes a GitHub release with the ready-to-run zip attached.
 #
-# Neither build is attached to the release. The Store is the consumer channel, and
-# the release page is the source drop that GitHub generates from the tag on its
-# own. The portable zip is still built on every tag — it is how the publish path
-# stays tested, and how a binary can be produced when one is wanted — but getting
-# it means opening the workflow run rather than the release page.
+# Run it by hand from the Actions tab to check that a build works without
+# releasing anything: on a branch it stops after uploading the zip as an artifact.
 on:
   push:
     tags: ['v*']
@@ -29,18 +25,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # The project version is the one place a release number is written. If the
-      # tag disagrees with it, the mistake is almost always a forgotten bump, and
-      # it is far cheaper to fail here than to ship a binary that reports a
-      # version nobody can find a tag for.
-      #
-      # Two other files carry the number and neither can fail on its own when it
-      # drifts. app.manifest is never bound against by Windows, and it sat at
-      # 1.2.1.0 through the whole 2.0.0 cycle without anything noticing.
-      # AppxManifest is worse: nothing here reads it, but it is the version the
-      # Store shows and the one an update compares against, so a stale copy is a
-      # submission that silently is not an upgrade. A number no failure can reach
-      # is a number only a check will keep honest.
+      # The project version is the one place a release number is written, and the two
+      # manifests have to agree with it. A tag that disagrees is almost always a
+      # forgotten bump, and it is far cheaper to fail here than to ship a binary that
+      # reports a version nobody can find a tag for.
       - name: Check the tag and both manifests match the project version
         shell: pwsh
         run: |
@@ -56,7 +44,7 @@ jobs:
 
           Write-Host "project=$version tag=$tag manifest=$manifestVersion appx=$appxVersion"
 
-          if ($tag -like 'v*' -and $tag -ne "v$version") {
+          if ("${{ github.ref_type }}" -eq 'tag' -and $tag -ne "v$version") {
             throw "Tag $tag does not match the project version $version. Bump <Version> in Barline.csproj, or retag."
           }
 
@@ -80,53 +68,48 @@ jobs:
       - name: Test
         run: dotnet test --no-build --configuration Release --verbosity normal
 
-      # ---- The portable build ----
-
+      # Self-contained, so it runs on a PC without .NET installed.
       - name: Publish
         run: dotnet publish src/Barline/Barline.csproj -c Release -o artifacts/publish --nologo
 
       - name: Zip
         shell: pwsh
         run: |
-          Compress-Archive -Path artifacts/publish/* `
-                           -DestinationPath "artifacts/Barline-v$env:VERSION-win-x64.zip"
+          $zip = "artifacts/Barline-improved-v$env:VERSION-win-x64.zip"
+          Compress-Archive -Path artifacts/publish/* -DestinationPath $zip
 
-      - name: Upload the portable build
+          # A checksum beside the zip, so a download can be checked against the build.
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $zip -Leaf)" | Out-File "$zip.sha256" -Encoding ascii -NoNewline
+
+          "ZIP=$zip" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Upload the build
         uses: actions/upload-artifact@v4
         with:
-          name: portable-win-x64
-          path: artifacts/Barline-v${{ env.VERSION }}-win-x64.zip
+          name: Barline-improved-win-x64
+          path: |
+            ${{ env.ZIP }}
+            ${{ env.ZIP }}.sha256
           retention-days: 30
 
-      # ---- The Store package ----
-
-      # The same script used locally, so what CI produces and what you can
-      # reproduce on your own machine cannot quietly diverge.
-      - name: Build MSIX
-        shell: pwsh
-        run: ./packaging/Build-Package.ps1
-
-      - name: Upload the Store package
-        uses: actions/upload-artifact@v4
-        with:
-          name: msix-store-package
-          path: artifacts/Barline.msix
-          # Unsigned and useless to an end user, so it is deliberately not
-          # attached to the public release. Download it here and upload it to
-          # Partner Center, which does the signing.
-          retention-days: 30
-
-      # ---- The draft release ----
-
-      # No assets. GitHub attaches the source archives to every release itself, and
-      # those are the whole of what this page is now for.
-      - name: Draft the release
-        if: startsWith(github.ref, 'refs/tags/')
+      # Only for a tag: publishes the release with the zip and its checksum attached,
+      # and notes generated from the commits since the last release.
+      - name: Publish the release
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" `
-            --draft `
-            --title "Barline ${{ github.ref_name }}" `
+          $notes = @"
+          **Barline-improved $env:VERSION**: a modified version of [Barline](https://github.com/madeitdisfar/Barline) by Minjun Kim.
+
+          Download ``$(Split-Path $env:ZIP -Leaf)``, extract it anywhere, and run ``Barline.exe``. Keep the other files next to it. No installation or .NET is needed.
+
+          The build is unsigned, so Windows SmartScreen may warn the first time; choose **More info → Run anyway**.
+          "@
+
+          gh release create "${{ github.ref_name }}" "$env:ZIP" "$env:ZIP.sha256" `
+            --title "Barline-improved ${{ github.ref_name }}" `
+            --notes $notes `
             --generate-notes
