@@ -1,5 +1,12 @@
 # Design notes
 
+> [!NOTE]
+> These are the original Barline's design notes, kept as written. Barline-improved
+> changes some of what they describe: the visualizer now uses a 4096-point transform
+> with FluentFlyout's band math and auto-levelling, allows up to 64 bars sized in
+> pixels rather than six dividing a fixed width, and the lyrics, widget and settings
+> gained the options listed in the [README](../README.md#whats-different-in-this-fork).
+
 Why Barline works the way it does. This is the reasoning behind the decisions: the
 constraints that were hit, the approaches that were rejected, and the two occasions
 Windows silently ignored a perfectly valid API call.

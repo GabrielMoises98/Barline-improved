@@ -27,7 +27,7 @@
          are set here rather than left to the SDK's blank defaults. Version is the
          single source: AssemblyVersion, FileVersion and the LRCLIB user agent all
          derive from it. -->
-    <Version>2.3.3</Version>
+    <Version>2.4.0</Version>
     <!-- The SDK otherwise appends the commit hash, which then shows up as the
          product version in the file's Properties dialog. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -36,7 +36,7 @@
          Partner Center shows as the publisher. -->
     <Authors>Minjun Kim</Authors>
     <Company>Minjun Kim</Company>
-    <Copyright>Copyright © 2026 Minjun Kim</Copyright>
+    <Copyright>Copyright © 2026 Minjun Kim. Modified 2026 by Pedro-Brito-09 (Barline-improved).</Copyright>
     <Description>A now-playing widget for the Windows 11 taskbar, with an audio-reactive visualizer and synced lyrics.</Description>
     <!-- No console window, and don't let WPF pick a stale culture -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

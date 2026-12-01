@@ -16,8 +16,9 @@ build](#the-microsoft-store-build).
 
 ## What leaves your computer
 
-**Only when you turn lyrics on.** The lyrics feature is off by default and does
-nothing until you switch it on under **Settings → Lyrics → Show lyrics**.
+**Only while lyrics are on.** In this fork (Barline-improved) the lyrics feature
+is **on by default**, unlike the original Barline. Switch it off under
+**Settings → Lyrics → Show lyrics** and nothing below is sent.
 
 While it is on, looking up the lyrics for a track sends the following to
 [LRCLIB](https://lrclib.net), a free public lyrics database:
@@ -119,8 +120,8 @@ Barline is not directed at children and collects no personal information from an
 ## Changes
 
 Any change to this policy will appear in this file, and its history is public in the
-[repository](https://github.com/madeitdisfar/Barline).
+[repository](https://github.com/Pedro-Brito-09/Barline-improved).
 
 ## Contact
 
-Open an issue at <https://github.com/madeitdisfar/Barline/issues>.
+Open an issue at <https://github.com/Pedro-Brito-09/Barline-improved/issues>.

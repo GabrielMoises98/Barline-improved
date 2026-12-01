@@ -2,7 +2,7 @@
   <img src="docs/icon.png" width="128" alt="Barline">
 </p>
 
-<h1 align="center">Barline</h1>
+<h1 align="center">Barline-improved</h1>
 
 <p align="center">
   <b>A now-playing widget for the Windows 11 taskbar.</b><br>
@@ -10,8 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/madeitdisfar/Barline/releases/latest"><img src="https://img.shields.io/github/v/release/madeitdisfar/Barline?label=release" alt="Latest release"></a>
-  <a href="https://github.com/madeitdisfar/Barline/actions/workflows/ci.yml"><img src="https://github.com/madeitdisfar/Barline/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/Pedro-Brito-09/Barline-improved/actions/workflows/ci.yml"><img src="https://github.com/Pedro-Brito-09/Barline-improved/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"></a>
 </p>
 
@@ -22,11 +21,46 @@
   because GitHub strips schemes it does not recognize and the badge would stop
   being a link; on Windows the web link opens the Store app anyway.
 -->
-<p align="center">
-  <a href="https://apps.microsoft.com/detail/9MVWJBV9SBC4?cid=readme-hero">
-    <img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" height="52">
-  </a>
-</p>
+> [!NOTE]
+> **This is a fork.** Barline-improved is a modified version of
+> [Barline](https://github.com/madeitdisfar/Barline) by Minjun Kim, changed in 2026 by
+> [Pedro-Brito-09](https://github.com/Pedro-Brito-09). It is not affiliated with the
+> original, and the Microsoft Store listing and website belong to the original app,
+> not this fork. Like the original, it is licensed under the [GPL-3.0](LICENSE).
+
+## What's different in this fork
+
+**Lyrics**
+- Fixed: LRCLIB's word-timed lyrics were split into one word per line. Lines now stay
+  whole and use LRCLIB's real per-word timing.
+- Word-by-word highlighting in the widget as well as the panel, lit as each word starts,
+  with lines switching early enough to be on screen when they begin.
+- Line transitions: out-then-in, crossfade, or slide-and-blur, with a configurable length.
+- Shrink to fit, wrapping onto two or more lines, and an option to prefer two balanced lines.
+- Text and glow colors from the album art, and a glow that pulses with the bass.
+- A timing offset to correct for player or Bluetooth delay.
+- Fixed: lyrics no longer get chopped at the top and bottom, and the edge fade only
+  applies when the visible text overflows.
+
+**Visualizer**
+- Spectrum math adapted from [FluentFlyout](https://github.com/unchihugo/FluentFlyout)
+  (GPL-3.0), plus auto-levelling and an adjustable contrast so many bars don't sit at one
+  height.
+- 1 to 64 bars with pixel width and spacing, height, corner radius, opacity, and growth
+  up, down or from the center.
+- Placement: fixed, right after the text, or behind the whole widget (anchored left,
+  center or right, pinned to the taskbar edge, optionally sized to the text).
+
+**Widget**
+- A floating idle animation, a glow around the title and the cover, and play controls
+  that can sit after the text in the album art's color.
+- Fixed: the Settings window now re-reads "Start with Windows" each time it comes to
+  the front, so the switch can't show a stale state.
+
+Different defaults from the original: lyrics are on, and the widget starts on the
+look above. See [PRIVACY.md](PRIVACY.md) for what turning lyrics on sends.
+
+---
 
 <p align="center">
   <img src="docs/main-screenshot.png" width="840" alt="Barline on the Windows 11 taskbar">

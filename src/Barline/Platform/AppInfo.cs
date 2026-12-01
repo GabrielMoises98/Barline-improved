@@ -30,20 +30,22 @@ internal static class AppInfo
     /// from a network server rather than shipped, provided the binary says plainly
     /// where to find it — which is what this URL is doing in the About card.
     /// </summary>
-    public const string RepositoryUrl = "https://github.com/madeitdisfar/Barline";
+    public const string RepositoryUrl = "https://github.com/Pedro-Brito-09/Barline-improved";
 
-    public const string WebsiteUrl = "https://madeitdisfar.github.io/Barline/";
+    public const string WebsiteUrl = "https://github.com/Pedro-Brito-09/Barline-improved";
 
     /// <summary>
     /// The same address given to the Store, so the policy someone agreed to at
     /// install time is the one the app points at afterwards.
     /// </summary>
-    public const string PrivacyUrl = "https://madeitdisfar.github.io/Barline/privacy.html";
+    public const string PrivacyUrl = "https://github.com/Pedro-Brito-09/Barline-improved/blob/main/PRIVACY.md";
 
     /// <summary>
     /// Where to support the project directly, for people who cannot or would rather
     /// not buy the add-on. The same address the repository's Sponsor button uses.
     /// </summary>
+    // Deliberately still the original author: this fork builds on their work, and
+    // the sponsor link is a way to support it.
     public const string SponsorUrl = "https://github.com/sponsors/madeitdisfar";
 
     /// <summary>Three parts. The revision is always zero and saying so helps nobody.</summary>
