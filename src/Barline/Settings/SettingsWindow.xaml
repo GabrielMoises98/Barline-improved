@@ -1244,9 +1244,9 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource CardLabel}" Text="Night sky" />
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Taskbar effect" />
                             <TextBlock Style="{StaticResource CardDescription}"
-                                       Text="Stars across the whole taskbar that react to the music. Clicks pass straight through." />
+                                       Text="An effect across the whole taskbar that reacts to the music. Clicks pass straight through." />
                         </StackPanel>
                         <CheckBox x:Name="SkyToggle" Grid.Column="1"
                                   Style="{StaticResource ToggleSwitch}" />
@@ -1257,21 +1257,24 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource CardLabel}" Text="Star density" />
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Style" />
                             <TextBlock Style="{StaticResource CardDescription}"
-                                       Text="How many stars, per 100 pixels of taskbar." />
+                                       Text="A night sky that drifts with the music, or a light show that hits with the beat." />
                         </StackPanel>
-                        <Slider x:Name="SkyDensitySlider" Grid.Column="1" Margin="16,0,0,0"
-                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="SkyDensityText" Grid.Column="2"
-                                   Width="44" Margin="10,0,0,0"
-                                   TextAlignment="Right" VerticalAlignment="Center"
-                                   FontSize="11"
-                                   FontFamily="Cascadia Mono, Consolas, monospace"
-                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                        <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                            <UniformGrid Rows="1">
+                                <RadioButton x:Name="SkyStarsOption"
+                                             GroupName="SkyStyle"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Night sky" />
+                                <RadioButton x:Name="SkyBeatOption"
+                                             GroupName="SkyStyle"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Beat" />
+                            </UniformGrid>
+                        </Border>
                     </Grid>
                     <Border Style="{StaticResource RowDivider}" />
                     <Grid>
@@ -1283,7 +1286,7 @@
                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource CardLabel}" Text="Reactivity" />
                             <TextBlock Style="{StaticResource CardDescription}"
-                                       Text="How much the stars brighten and pulse with the music." />
+                                       Text="How much the effect brightens, bursts and pulses with the music." />
                         </StackPanel>
                         <Slider x:Name="SkyReactivitySlider" Grid.Column="1" Margin="16,0,0,0"
                                 Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
@@ -1302,13 +1305,51 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource CardLabel}" Text="Sky brightness" />
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Brightness" />
                             <TextBlock Style="{StaticResource CardDescription}"
-                                       Text="How bright the whole sky is." />
+                                       Text="How bright the whole effect is." />
                         </StackPanel>
                         <Slider x:Name="SkyBrightnessSlider" Grid.Column="1" Margin="16,0,0,0"
                                 Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
                         <TextBlock x:Name="SkyBrightnessText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Cover color" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Color the effect from the album cover. Off, the beat effect wheels through every color." />
+                        </StackPanel>
+                        <CheckBox x:Name="SkyTintToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
+
+                    <!-- Night sky only -->
+                    <StackPanel x:Name="StarRows">
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Star density" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="How many stars, per 100 pixels of taskbar." />
+                        </StackPanel>
+                        <Slider x:Name="SkyDensitySlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SkyDensityText" Grid.Column="2"
                                    Width="44" Margin="10,0,0,0"
                                    TextAlignment="Right" VerticalAlignment="Center"
                                    FontSize="11"
@@ -1355,20 +1396,6 @@
                                        Text="Faint clouds that breathe with the bass." />
                         </StackPanel>
                         <CheckBox x:Name="SkyNebulaToggle" Grid.Column="1"
-                                  Style="{StaticResource ToggleSwitch}" />
-                    </Grid>
-                    <Border Style="{StaticResource RowDivider}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource CardLabel}" Text="Cover color" />
-                            <TextBlock Style="{StaticResource CardDescription}"
-                                       Text="Tint the sky with the album cover's color." />
-                        </StackPanel>
-                        <CheckBox x:Name="SkyTintToggle" Grid.Column="1"
                                   Style="{StaticResource ToggleSwitch}" />
                     </Grid>
                     <Border Style="{StaticResource RowDivider}" />
@@ -1554,6 +1581,116 @@
                                        FontFamily="Cascadia Mono, Consolas, monospace"
                                        Foreground="{DynamicResource TextTertiaryBrush}" />
                         </Grid>
+                    </StackPanel>
+                    </StackPanel>
+
+                    <!-- Beat only -->
+                    <StackPanel x:Name="BeatRows">
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Flash" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="How strongly the taskbar flashes on the kick. Never more than three flashes a second." />
+                        </StackPanel>
+                        <Slider x:Name="BeatFlashSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BeatFlashText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Beat sensitivity" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Higher catches softer beats; lower only the hits that stand out." />
+                        </StackPanel>
+                        <Slider x:Name="BeatSensitivitySlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BeatSensitivityText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Shockwaves" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Waves of light racing out from the widget on each kick." />
+                        </StackPanel>
+                        <CheckBox x:Name="BeatShockwavesToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Sparks" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="How many sparks each beat throws, bouncing between the taskbar's edges." />
+                        </StackPanel>
+                        <Slider x:Name="BeatSparksSlider" Grid.Column="1" Margin="16,0,0,0"
+                                Style="{StaticResource CardSlider}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BeatSparksText" Grid.Column="2"
+                                   Width="44" Margin="10,0,0,0"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="11"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource TextTertiaryBrush}" />
+                    </Grid>
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Light streaks" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="Streaks of light flying along the taskbar with the hi-hats and snares." />
+                        </StackPanel>
+                        <CheckBox x:Name="BeatStreaksToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Spectrum glow" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="The music's spectrum glowing up from the bottom edge, bass in the middle." />
+                        </StackPanel>
+                        <CheckBox x:Name="BeatSpectrumToggle" Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitch}" />
+                    </Grid>
                     </StackPanel>
                     </StackPanel>
                 </StackPanel>

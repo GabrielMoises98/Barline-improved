@@ -193,6 +193,14 @@ internal partial class SettingsWindow : Window
         SkyTintToggle.Unchecked += (_, _) => Mutate(s => s.StarArtTint = false);
         SkySpaceToggle.Checked += (_, _) => { Mutate(s => s.StarSpaceObjects = true); SkySpaceRows.Visibility = Visibility.Visible; };
         SkySpaceToggle.Unchecked += (_, _) => { Mutate(s => s.StarSpaceObjects = false); SkySpaceRows.Visibility = Visibility.Collapsed; };
+        SkyStarsOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Stars);
+        SkyBeatOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Beat);
+        BeatShockwavesToggle.Checked += (_, _) => Mutate(s => s.BeatShockwaves = true);
+        BeatShockwavesToggle.Unchecked += (_, _) => Mutate(s => s.BeatShockwaves = false);
+        BeatStreaksToggle.Checked += (_, _) => Mutate(s => s.BeatStreaks = true);
+        BeatStreaksToggle.Unchecked += (_, _) => Mutate(s => s.BeatStreaks = false);
+        BeatSpectrumToggle.Checked += (_, _) => Mutate(s => s.BeatSpectrum = true);
+        BeatSpectrumToggle.Unchecked += (_, _) => Mutate(s => s.BeatSpectrum = false);
         WidgetBgNoneOption.Checked += (_, _) => OnBackgroundChosen(WidgetBackground.None);
         WidgetBgColorOption.Checked += (_, _) => OnBackgroundChosen(WidgetBackground.ArtGradient);
         WidgetBgCoverOption.Checked += (_, _) => OnBackgroundChosen(WidgetBackground.BlurredCover);
@@ -376,6 +384,24 @@ internal partial class SettingsWindow : Window
                 WidgetSettings.MinStarBrightness, WidgetSettings.MaxStarBrightness, 5d,
                 value => Mutate(s => s.StarBrightness = (int)Math.Round(value)),
                 value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                BeatFlashSlider, BeatFlashText,
+                WidgetSettings.MinBeatFlash, WidgetSettings.MaxBeatFlash, 5d,
+                value => Mutate(s => s.BeatFlash = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                BeatSensitivitySlider, BeatSensitivityText,
+                WidgetSettings.MinBeatSensitivity, WidgetSettings.MaxBeatSensitivity, 5d,
+                value => Mutate(s => s.BeatSensitivity = (int)Math.Round(value)),
+                value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                BeatSparksSlider, BeatSparksText,
+                WidgetSettings.MinBeatSparks, WidgetSettings.MaxBeatSparks, 5d,
+                value => Mutate(s => s.BeatSparks = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}%");
 
             ConfigureAppearanceSlider(
                 WidgetBgOpacitySlider, WidgetBgOpacityText,
@@ -728,6 +754,15 @@ internal partial class SettingsWindow : Window
             SetSlider(SkyCometsSlider, current.StarCometRate);
             SetSlider(SkySatellitesSlider, current.StarSatelliteRate);
             SetSlider(SkyUfosSlider, current.StarUfoRate);
+            if (current.SkyStyle == SkyStyle.Beat) SkyBeatOption.IsChecked = true;
+            else SkyStarsOption.IsChecked = true;
+            ShowSkyStyle(current.SkyStyle);
+            SetSlider(BeatFlashSlider, current.BeatFlash);
+            SetSlider(BeatSensitivitySlider, current.BeatSensitivity);
+            SetSlider(BeatSparksSlider, current.BeatSparks);
+            BeatShockwavesToggle.IsChecked = current.BeatShockwaves;
+            BeatStreaksToggle.IsChecked = current.BeatStreaks;
+            BeatSpectrumToggle.IsChecked = current.BeatSpectrum;
             CoverBounceToggle.IsChecked = current.CoverBeatBounce;
             SongChangeToggle.IsChecked = current.SongChangeAnimation;
             PeaksToggle.IsChecked = current.VisualizerPeaks;
@@ -923,6 +958,21 @@ internal partial class SettingsWindow : Window
             : Visibility.Collapsed;
 
         Mutate(s => s.VisualizerPlacement = placement);
+    }
+
+    private void OnSkyStyleChosen(SkyStyle style)
+    {
+        if (_syncing) return;
+
+        Mutate(s => s.SkyStyle = style);
+        ShowSkyStyle(style);
+    }
+
+    /// <summary>Shows the rows that belong to the chosen taskbar effect, and hides the other's.</summary>
+    private void ShowSkyStyle(SkyStyle style)
+    {
+        StarRows.Visibility = style == SkyStyle.Stars ? Visibility.Visible : Visibility.Collapsed;
+        BeatRows.Visibility = style == SkyStyle.Beat ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnBackgroundChosen(WidgetBackground background)

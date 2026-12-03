@@ -766,14 +766,23 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
     /// <summary>
     /// Works out the album art's color for lyrics that take their text or glow color
     /// from it: the same seed the bars use, made readable against the taskbar the same
-    /// way. Restyles the widget and the panel only when it actually changes.
+    /// way. Restyles the widget and the panel only when it actually changes. A cover with
+    /// no color gets its gray instead, for the taskbar effects.
     /// </summary>
     private void UpdateLyricArtColor()
     {
         Color? color = null;
+        var seed = AlbumArtPalette.TryExtractSeed(_track?.AlbumArt);
 
-        if (AlbumArtPalette.TryExtractSeed(_track?.AlbumArt) is { } seed)
-            color = Legibility.TryCoerce(seed, _theme.BackdropEstimate, !_theme.IsLight) ?? seed;
+        if (seed is { } found)
+            color = Legibility.TryCoerce(found, _theme.BackdropEstimate, !_theme.IsLight) ?? found;
+
+        // Set even when the color stays the same: two colorless covers in a row both have
+        // no color, but not the same lightness.
+        LyricsTypography.ArtGray =
+            seed is null && AlbumArtPalette.TryExtractLightness(_track?.AlbumArt) is { } lightness
+                ? ColorMath.FromHsl(0d, 0d, lightness)
+                : null;
 
         if (color == LyricsTypography.ArtColor) return;
         LyricsTypography.ArtColor = color;

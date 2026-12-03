@@ -13,15 +13,16 @@ using static Barline.Shell.NativeMethods;
 namespace Barline.Shell;
 
 /// <summary>
-/// A transparent window laid over one taskbar that draws the night sky. There is one
-/// for every monitor's taskbar; see <see cref="SkyManager"/>.
+/// A transparent window laid over one taskbar that draws the taskbar effect chosen in
+/// settings: the night sky, or the beat effect. There is one for every monitor's
+/// taskbar; see <see cref="SkyManager"/>.
 /// </summary>
 /// <remarks>
 /// <para>
 /// It cannot go under the taskbar's icons, because the taskbar is one window of
 /// Explorer's, so it goes over them and lets every click straight through
-/// (<c>WS_EX_TRANSPARENT</c>). Nothing but faint light is drawn, so the icons still
-/// read through it.
+/// (<c>WS_EX_TRANSPARENT</c>). Nothing but light is drawn, so the icons still read
+/// through it.
 /// </para>
 /// <para>
 /// Owned by its taskbar, so it rides above it when the taskbar raises itself. On the
@@ -36,8 +37,15 @@ internal sealed class StarfieldWindow : Window
     private readonly OverlayWindow _widget;
     private readonly TaskbarTracker _tracker;
     private readonly MediaSessionService _media;
+    private readonly LoopbackAnalyzer _analyzer;
     private readonly Starfield _field = new();
     private readonly DispatcherTimer _follow;
+
+    /// <summary>Made the first time the beat effect is chosen, and kept after.</summary>
+    private BeatField? _beat;
+
+    /// <summary>Whichever effect is showing: the window's content.</summary>
+    private ITaskbarEffect _effect;
 
     private IntPtr _hwnd;
     private bool _shown;
@@ -54,8 +62,10 @@ internal sealed class StarfieldWindow : Window
         _taskbar = taskbar;
         _tracker = tracker;
         _media = media;
+        _analyzer = analyzer;
         _settings = settings;
         _widget = widget;
+        _effect = _field;
 
         Title = "Barline sky";
         WindowStyle = WindowStyle.None;
@@ -114,14 +124,14 @@ internal sealed class StarfieldWindow : Window
     public void Retire()
     {
         _follow.Stop();
-        _field.Stop();
+        _effect.Stop();
         _media.TrackChanged -= OnTrackChanged;
         _tracker.Changed -= OnTaskbarChanged;
         _settings.Changed -= OnSettingsChanged;
         Close();
     }
 
-    private void OnTrackChanged(object? sender, TrackInfo? track) => _field.IsPlaying = track?.IsPlaying == true;
+    private void OnTrackChanged(object? sender, TrackInfo? track) => _effect.IsPlaying = track?.IsPlaying == true;
 
     private void OnTaskbarChanged(object? sender, TaskbarState state) => Refresh(reassert: false);
 
@@ -151,6 +161,63 @@ internal sealed class StarfieldWindow : Window
         _field.CometRate = s.StarCometRate;
         _field.SatelliteRate = s.StarSatelliteRate;
         _field.UfoRate = s.StarUfoRate;
+
+        if (s.SkyStyle == SkyStyle.Beat)
+        {
+            var beat = _beat ??= CreateBeatField();
+            beat.Reactivity = s.StarReactivity / 100d;
+            beat.Brightness = s.StarBrightness / 100d;
+            beat.Tint = s.StarArtTint;
+            beat.FlashStrength = s.BeatFlash / 100d;
+            beat.Sensitivity = s.BeatSensitivity / 100d;
+            beat.ShowShockwaves = s.BeatShockwaves;
+            beat.SparkAmount = s.BeatSparks / 100d;
+            beat.ShowStreaks = s.BeatStreaks;
+            beat.ShowSpectrum = s.BeatSpectrum;
+            UseEffect(beat);
+        }
+        else
+        {
+            UseEffect(_field);
+        }
+    }
+
+    private BeatField CreateBeatField() => new()
+    {
+        LevelSource = levels => _analyzer.TryGetLevels(levels),
+        BandCount = () => _analyzer.BandCount,
+        // A cover with no color is drawn in white or silver by its gray; only with no
+        // cover at all is there nothing to follow.
+        TintSource = () => LyricsTypography.ArtColor ?? LyricsTypography.ArtGray,
+        OriginSource = WidgetFraction,
+    };
+
+    /// <summary>Swaps the effect on show, carrying over whether it is running and whether music is playing.</summary>
+    private void UseEffect(ITaskbarEffect effect)
+    {
+        if (ReferenceEquals(effect, _effect)) return;
+
+        _effect.Stop();
+        _effect = effect;
+        effect.IsPlaying = _media.Current?.IsPlaying == true;
+        Content = effect;
+        if (_shown) effect.Start();
+    }
+
+    /// <summary>
+    /// Where the widget's middle is along this taskbar, 0..1 across it, so the beat
+    /// effect's bursts come from the widget. Null on a taskbar the widget is not on, or
+    /// while it is hidden.
+    /// </summary>
+    private double? WidgetFraction()
+    {
+        if (_taskbar != _tracker.TaskbarHandle || !_shown || _placed.Width <= 0) return null;
+
+        var widget = _widget.WidgetHandle;
+        if (widget == IntPtr.Zero || !IsWindowVisible(widget) || !GetWindowRect(widget, out var rect)) return null;
+
+        double middle = (rect.Left + rect.Right) / 2d;
+        return Math.Clamp((middle - _placed.Left) / _placed.Width, 0d, 1d);
     }
 
     /// <summary>
@@ -186,7 +253,7 @@ internal sealed class StarfieldWindow : Window
                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
             _placed = rect;
             _shown = true;
-            _field.Start();
+            _effect.Start();
         }
         else if (reassert)
         {
@@ -197,7 +264,7 @@ internal sealed class StarfieldWindow : Window
 
     private void HideSky()
     {
-        _field.Stop();
+        _effect.Stop();
         if (!_shown) return;
         _shown = false;
 

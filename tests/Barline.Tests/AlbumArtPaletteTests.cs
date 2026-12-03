@@ -186,6 +186,41 @@ public class AlbumArtPaletteTests
         Assert.True(ColorMath.ContrastRatio(onLight.Value, Theme.LightBackdrop) >= Legibility.MinContrast);
     }
 
+    [Fact]
+    public void A_black_and_white_cover_has_no_hue_but_a_lightness_of_its_own()
+    {
+        // Mostly white with a black band: no hue to find, and lighter than mid-gray.
+        var art = Pixels(64, 64, (_, y) => y < 48 ? Colors.White : Colors.Black);
+
+        Assert.Null(AlbumArtPalette.TryExtractSeed(art));
+        Assert.Equal(0.75d, AlbumArtPalette.TryExtractLightness(art)!.Value, precision: 1);
+    }
+
+    [Theory]
+    [InlineData(0, 0d)]
+    [InlineData(128, 0.5d)]
+    [InlineData(255, 1d)]
+    public void A_gray_cover_reads_as_its_own_lightness(byte level, double expected)
+    {
+        var art = Solid(64, 64, Color.FromRgb(level, level, level));
+
+        Assert.Equal(expected, AlbumArtPalette.TryExtractLightness(art)!.Value, precision: 1);
+    }
+
+    [Fact]
+    public void Transparent_pixels_do_not_count_toward_the_lightness()
+    {
+        var art = Pixels(64, 64, (x, _) => x < 32 ? Colors.White : Color.FromArgb(0, 0, 0, 0));
+
+        Assert.Equal(1d, AlbumArtPalette.TryExtractLightness(art)!.Value, precision: 2);
+    }
+
+    [Fact]
+    public void Nothing_to_sample_gives_no_lightness()
+    {
+        Assert.Null(AlbumArtPalette.TryExtractLightness(null));
+    }
+
     // ---- fixtures ----------------------------------------------------------
 
     private static double HueDrift(double a, double b) =>

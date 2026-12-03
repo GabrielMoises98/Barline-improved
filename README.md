@@ -57,6 +57,13 @@
 - Fixed: the Settings window now re-reads "Start with Windows" each time it comes to
   the front, so the switch can't show a stale state.
 
+**Taskbar effect**
+- An effect across every taskbar, under the widget, that clicks pass straight through:
+  a night sky that drifts with the music, or a beat effect.
+- The beat effect flashes the taskbar on the kick, sends shockwaves and sparks out from
+  the widget, flies streaks of light past on the hi-hats and glows the spectrum up from
+  the bottom edge. Flashes are held to three a second.
+
 Different defaults from the original: lyrics are on, and the widget starts on the
 look above. See [PRIVACY.md](PRIVACY.md) for what turning lyrics on sends.
 

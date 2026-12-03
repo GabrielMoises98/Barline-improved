@@ -114,6 +114,19 @@ internal enum WidgetBackground
     BlurredCover,
 }
 
+/// <summary>What is drawn across the whole taskbar when the taskbar effect is on.</summary>
+internal enum SkyStyle
+{
+    /// <summary>The night sky: stars, constellations and deep space, drifting with the music.</summary>
+    Stars,
+
+    /// <summary>
+    /// A light show that hits with the beat: flashes, shockwaves, sparks and streaks of
+    /// light, with the spectrum glowing along the bottom edge.
+    /// </summary>
+    Beat,
+}
+
 /// <summary>
 /// User settings, persisted as JSON. A plain mutable model: it is the shape of the
 /// file, and later the backing object for the settings window.
@@ -413,6 +426,41 @@ internal sealed class WidgetSettings
 
     public const int MinStarUfoRate = 0;
     public const int MaxStarUfoRate = 15;
+
+    /// <summary>
+    /// Which effect the taskbar shows. Reactivity, brightness and the cover's color apply
+    /// to both; the rest of the Star settings only to the night sky, and the Beat ones only
+    /// to the beat effect.
+    /// </summary>
+    public SkyStyle SkyStyle { get; set; } = SkyStyle.Stars;
+
+    /// <summary>How strongly the taskbar flashes on the kick, as a percentage. Zero turns flashes off.</summary>
+    public int BeatFlash { get; set; } = 50;
+
+    public const int MinBeatFlash = 0;
+    public const int MaxBeatFlash = 100;
+
+    /// <summary>How readily a beat is heard, as a percentage.</summary>
+    public int BeatSensitivity { get; set; } = 50;
+
+    public const int MinBeatSensitivity = 0;
+    public const int MaxBeatSensitivity = 100;
+
+    /// <summary>Shockwaves that race out from the widget on each kick.</summary>
+    public bool BeatShockwaves { get; set; } = true;
+
+    /// <summary>How many sparks each beat throws, as a percentage. Zero turns them off.</summary>
+    public int BeatSparks { get; set; } = 60;
+
+    public const int MinBeatSparks = 0;
+    public const int MaxBeatSparks = 100;
+
+    /// <summary>Streaks of light that fly along the taskbar with the hats and snares.</summary>
+    public bool BeatStreaks { get; set; } = true;
+
+    /// <summary>The spectrum glowing up from the bottom edge of the taskbar.</summary>
+    public bool BeatSpectrum { get; set; } = true;
+
     public const int MinGlowStrength = 5;
     public const int MaxGlowStrength = 100;
 
@@ -610,6 +658,10 @@ internal sealed class WidgetSettings
         StarCometRate = Math.Clamp(StarCometRate, MinStarCometRate, MaxStarCometRate);
         StarSatelliteRate = Math.Clamp(StarSatelliteRate, MinStarSatelliteRate, MaxStarSatelliteRate);
         StarUfoRate = Math.Clamp(StarUfoRate, MinStarUfoRate, MaxStarUfoRate);
+        if (!Enum.IsDefined(SkyStyle)) SkyStyle = SkyStyle.Stars;
+        BeatFlash = Math.Clamp(BeatFlash, MinBeatFlash, MaxBeatFlash);
+        BeatSensitivity = Math.Clamp(BeatSensitivity, MinBeatSensitivity, MaxBeatSensitivity);
+        BeatSparks = Math.Clamp(BeatSparks, MinBeatSparks, MaxBeatSparks);
         VisualizerContrast = Math.Clamp(VisualizerContrast, MinVisualizerContrast, MaxVisualizerContrast);
         VisualizerCornerRadius = Math.Clamp(VisualizerCornerRadius, MinVisualizerCornerRadius, MaxVisualizerCornerRadius);
         if (!Enum.IsDefined(VisualizerGrowth)) VisualizerGrowth = VisualizerGrowth.Center;
