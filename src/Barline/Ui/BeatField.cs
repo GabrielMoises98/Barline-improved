@@ -14,7 +14,9 @@ namespace Barline.Ui;
 /// <para>
 /// Two <see cref="BeatDetector"/>s listen: one to the bass, for the kick, and one to
 /// the top of the spectrum, for hats and snares. Everything that bursts is set off by
-/// one of them; everything that glows follows the levels directly.
+/// one of them; everything that glows follows the levels directly. The colors come from
+/// a <see cref="BeatPalette"/>: the cover's own color when there is one, the color wheel
+/// otherwise.
 /// </para>
 /// <para>
 /// Flashes are held to three a second whatever the music does, the ceiling WCAG 2.3.1
@@ -25,7 +27,7 @@ namespace Barline.Ui;
 /// Drawn from scratch in <see cref="OnRender"/>, like <see cref="Starfield"/>, and like it
 /// at thirty frames a second: the app renders in software, and each frame repaints a
 /// whole taskbar's width. Everything still moves every frame in between, so a kick is
-/// never more than a frame late. The brushes are cached by hue and opacity, with the
+/// never more than a frame late. The brushes are cached by color and opacity, with the
 /// opacity baked in rather than pushed as a layer, so a busy frame allocates little and
 /// nothing is drawn off-screen first. Once nothing is playing and the last spark has
 /// gone it stops redrawing altogether.
@@ -55,11 +57,11 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
     private const int MaxSparks = 360;
     private const int MaxStreaks = 40;
 
-    /// <summary>The hue steps cached brushes are built for, in degrees.</summary>
-    private const int HueStep = 10;
-
     /// <summary>How many opacity steps cached brushes are built for.</summary>
     private const int AlphaSteps = 16;
+
+    /// <summary>How many brushes each cache holds before it starts again.</summary>
+    private const int MaxCached = 2048;
 
     private readonly Random _random = new();
     private readonly BeatDetector _kick = new() { MinInterval = 0.18d };
@@ -67,19 +69,19 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
     private readonly List<Wave> _waves = [];
     private readonly List<Spark> _sparks = [];
     private readonly List<Streak> _streaks = [];
-    private readonly Dictionary<int, Brush> _waveBrushes = [];
-    private readonly Dictionary<int, Brush> _glowBrushes = [];
-    private readonly Dictionary<int, Brush> _dotBrushes = [];
-    private readonly Dictionary<int, Pen> _sparkPens = [];
+    private readonly BeatPalette _palette = new();
+    private readonly Dictionary<(Color, int), Brush> _waveBrushes = [];
+    private readonly Dictionary<(Color, int), Brush> _glowBrushes = [];
+    private readonly Dictionary<(Color, int), Brush> _dotBrushes = [];
+    private readonly Dictionary<(Color, int), Pen> _sparkPens = [];
 
     private double[] _raw = [];
     private double[] _levels = [];
     private double _levelPeak, _energy, _treble;
     private double _flash, _flashHue, _sinceFlash = double.MaxValue;
-    private double _hue = 200d, _coverHue, _time, _streakBudget;
+    private double _time, _streakBudget;
     private double _origin = 0.5d, _sinceOrigin = double.MaxValue;
-    private int _accent;
-    private bool _tinted, _running, _drewEmpty;
+    private bool _running, _drewEmpty;
     private TimeSpan _lastFrame;
     private double _sinceDraw;
 
@@ -96,7 +98,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
     /// <summary>How many bands the spectrum currently has.</summary>
     public Func<int>? BandCount { get; set; }
 
-    /// <summary>The color to build the palette around, usually the album art's; null to wheel through every hue.</summary>
+    /// <summary>The color to draw in, usually the album art's; null to wheel through every hue.</summary>
     public Func<Color?>? TintSource { get; set; }
 
     /// <summary>Where along the taskbar the bursts start, 0..1 across it; null for the middle.</summary>
@@ -110,7 +112,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
     /// <summary>Overall brightness, 0..1.</summary>
     public double Brightness { get; set; } = 0.8d;
 
-    /// <summary>Build the colors around the cover's, rather than wheeling through every hue.</summary>
+    /// <summary>Draw in the cover's own color, rather than wheeling through every hue.</summary>
     public bool Tint { get; set; } = true;
 
     /// <summary>How strongly the bar flashes on the kick, 0..1. Zero turns flashes off.</summary>
@@ -199,7 +201,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
         }
 
         UpdateLevels(dt, out double bass, out double treble);
-        UpdateHue(dt);
+        _palette.Update(Tint ? TintSource?.Invoke() : null, dt, _energy);
 
         _kick.Sensitivity = Sensitivity;
         _hat.Sensitivity = Sensitivity * 0.8d;
@@ -272,33 +274,6 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
         treble = top / Math.Max(1, bands - from);
     }
 
-    private void UpdateHue(double dt)
-    {
-        _tinted = false;
-        if (Tint && TintSource?.Invoke() is { } cover)
-        {
-            // A gray or near-white cover has no hue worth building on.
-            var (hue, saturation, _) = ColorMath.ToHsl(cover);
-            if (saturation >= 0.18d)
-            {
-                _tinted = true;
-                _coverHue = hue;
-            }
-        }
-
-        if (_tinted)
-        {
-            // Close to the cover's own hue, swaying a little either side of it.
-            double target = _coverHue + (Math.Sin(_time * 0.35d) * 18d);
-            _hue = Wrap(_hue + (Turn(_hue, target) * Ease(dt, 0.6d)));
-        }
-        else
-        {
-            // Untinted, the colors wheel round, quicker while the music is loud.
-            _hue = Wrap(_hue + (dt * (10d + (40d * _energy))));
-        }
-    }
-
     /// <summary>The level of the spectrum at a point along it, 0 (bass) to 1 (treble).</summary>
     private double LevelAt(double position)
     {
@@ -327,8 +302,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
         double width = ActualWidth, height = ActualHeight;
         if (width <= 0 || height <= 0) return;
 
-        if (!_tinted) _hue = Wrap(_hue + 30d + (50d * strength));
-        double hue = AccentHue(strength);
+        double hue = _palette.OnKick(strength);
         double origin = _origin * width;
         double react = Math.Clamp(Reactivity, 0d, 1d);
 
@@ -372,26 +346,8 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
 
         // A small spray from wherever the music is loudest right now.
         int sparks = (int)Math.Round(SparkAmount * (2d + (6d * strength)) * (0.4d + (0.6d * Reactivity)));
-        if (sparks > 0) Burst(LoudSpot(width), Next(height * 0.25d, height * 0.75d), sparks, StreakHue(), speed: 0.5d);
+        if (sparks > 0) Burst(LoudSpot(width), Next(height * 0.25d, height * 0.75d), sparks, _palette.StreakHue(Next(-1d, 1d)), speed: 0.5d);
     }
-
-    /// <summary>
-    /// The hue for something a kick sets off. Untinted it is simply the current hue, which
-    /// jumps on every kick; tinted it steps either side of the cover's hue in turn, and
-    /// over to its opposite on the biggest hits.
-    /// </summary>
-    private double AccentHue(double strength)
-    {
-        if (!_tinted) return _hue;
-        if (strength > 0.85d) return Wrap(_hue + 180d);
-
-        _accent = (_accent + 1) % 3;
-        return Wrap(_hue + (_accent switch { 1 => 28d, 2 => -28d, _ => 0d }));
-    }
-
-    /// <summary>Streaks stay near the cover's hue when tinted, and opposite the current one when not.</summary>
-    private double StreakHue() =>
-        _tinted ? Wrap(_hue + Next(-35d, 35d)) : Wrap(_hue + 150d + Next(-30d, 30d));
 
     /// <summary>A point along the taskbar where the spectrum is loud, from a few picked at random.</summary>
     private double LoudSpot(double width)
@@ -431,7 +387,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
                 Vy = (Math.Sin(angle) * velocity * 0.6d) + Next(-40d, 40d),
                 Life = Next(0.45d, 1.1d),
                 Size = Next(1.1d, 3d),
-                Hue = Wrap(hue + Next(-22d, 22d)),
+                Hue = Wrap(hue + _palette.Spread(Next(-22d, 22d))),
             });
         }
     }
@@ -454,7 +410,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
             Life = Next(0.5d, 1d),
             Length = Next(80d, 260d) * (0.5d + strength),
             Thickness = Next(1.2d, 2.6d),
-            Hue = StreakHue(),
+            Hue = _palette.StreakHue(Next(-1d, 1d)),
         });
     }
 
@@ -543,7 +499,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
         double glow = ((0.35d * _energy) + (0.65d * _kick.Pulse)) * light * (0.3d + (0.7d * react));
         if (glow < 0.01d) return;
 
-        var color = Neon(_hue, 0.55d);
+        var color = _palette.ColorFor(_palette.Hue, 0.55d);
         var brush = new LinearGradientBrush(
             Color.FromArgb(0, color.R, color.G, color.B),
             Color.FromArgb(Alpha(glow * 0.5d), color.R, color.G, color.B),
@@ -558,7 +514,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
         double flash = _flash * Math.Clamp(FlashStrength, 0d, 1d) * light;
         if (flash < 0.01d) return;
 
-        var color = Neon(_flashHue, 0.6d);
+        var color = _palette.ColorFor(_flashHue, 0.6d);
         byte core = Alpha(flash * 0.8d);
 
         var brush = new RadialGradientBrush
@@ -610,7 +566,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
         fill.Freeze();
         ridge.Freeze();
 
-        var body = Neon(_hue + 20d, 0.55d);
+        var body = _palette.ColorFor(_palette.Hue + _palette.Spread(20d), 0.55d);
         var fillBrush = new LinearGradientBrush(
             Color.FromArgb(Alpha(0.55d * light), body.R, body.G, body.B),
             Color.FromArgb(0, body.R, body.G, body.B),
@@ -620,7 +576,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
             MappingMode = BrushMappingMode.Absolute,
         };
 
-        var edge = Neon(_hue, 0.72d);
+        var edge = _palette.ColorFor(_palette.Hue, 0.72d);
         var halo = new Pen(new SolidColorBrush(Color.FromArgb(Alpha(0.22d * light), edge.R, edge.G, edge.B)), 6d)
         {
             LineJoin = PenLineJoin.Round,
@@ -661,7 +617,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
 
         if (Math.Abs(x - start) > 1d)
         {
-            var c = Neon(hue, 0.6d);
+            var c = _palette.ColorFor(hue, 0.6d);
             var wake = new LinearGradientBrush(
                 Color.FromArgb(0, c.R, c.G, c.B),
                 Color.FromArgb(Alpha(alpha * 0.3d), c.R, c.G, c.B),
@@ -674,10 +630,10 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
             dc.DrawRectangle(wake, null, new Rect(Math.Min(start, x), 0d, Math.Abs(x - start), height));
         }
 
-        if (WaveBrush(hue, alpha) is { } band)
+        if (WaveBrush(_palette.ColorFor(hue, 0.6d), alpha) is { } band)
             dc.DrawRectangle(band, null, new Rect(x - (spread / 2d), 0d, spread, height));
 
-        if (DotBrush(hue, alpha, hot: true) is { } core)
+        if (DotBrush(_palette.ColorFor(hue, 0.85d), alpha) is { } core)
             dc.DrawRectangle(core, null, new Rect(x - 1d, 0d, 2d, height));
     }
 
@@ -691,7 +647,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
 
             var head = new Point(s.X, s.Y);
             var tail = new Point(s.X - (Math.Sign(s.V) * s.Length), s.Y);
-            var color = Neon(s.Hue, 0.75d);
+            var color = _palette.ColorFor(s.Hue, 0.75d);
 
             var brush = new LinearGradientBrush(
                 Color.FromArgb(0, color.R, color.G, color.B),
@@ -707,7 +663,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
                 tail,
                 head);
 
-            if (GlowBrush(s.Hue, alpha * 0.7d) is { } glow)
+            if (GlowBrush(_palette.ColorFor(s.Hue, 0.6d), alpha * 0.7d) is { } glow)
                 dc.DrawEllipse(glow, null, head, s.Thickness * 4d, s.Thickness * 2.5d);
         }
     }
@@ -718,115 +674,74 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
         {
             double left = 1d - (s.Age / s.Life);
             double alpha = Math.Pow(left, 1.5d) * light;
-            if (SparkPen(s.Hue, alpha) is not { } pen) continue;
+            if (SparkPen(_palette.ColorFor(s.Hue, 0.65d), alpha) is not { } pen) continue;
 
             var head = new Point(s.X, s.Y);
 
             // The bigger ones carry a halo, which is what makes them read as light.
-            if (s.Size > 1.6d && GlowBrush(s.Hue, alpha * 0.7d) is { } glow)
+            if (s.Size > 1.6d && GlowBrush(_palette.ColorFor(s.Hue, 0.6d), alpha * 0.7d) is { } glow)
                 dc.DrawEllipse(glow, null, head, s.Size * 4d, s.Size * 4d);
 
             // A short trail behind it, as long as it is fast.
             dc.DrawLine(pen, new Point(s.X - (s.Vx * 0.045d), s.Y - (s.Vy * 0.045d)), head);
 
-            if (DotBrush(s.Hue, alpha, hot: true) is { } core)
+            if (DotBrush(_palette.ColorFor(s.Hue, 0.85d), alpha) is { } core)
                 dc.DrawEllipse(core, null, head, s.Size * 0.6d, s.Size * 0.6d);
         }
     }
 
-    // ---- Colors and cached brushes -------------------------------------------
-
-    private static Color Neon(double hue, double lightness) => ColorMath.FromHsl(hue, 0.95d, lightness);
-
-    private static int HueBucket(double hue) => (int)Math.Round(Wrap(hue) / HueStep) % (360 / HueStep);
+    // ---- Cached brushes -----------------------------------------------------
 
     private static int AlphaBucket(double alpha) => (int)Math.Round(Math.Clamp(alpha, 0d, 1d) * AlphaSteps);
 
-    /// <summary>
-    /// A vertical bar of light, clear at both sides and solid in the middle, for one hue
-    /// and opacity; null when it would not show.
-    /// </summary>
-    private Brush? WaveBrush(double hue, double alpha)
+    /// <summary>A brush from a cache, built the first time it is asked for; null when it would not show.</summary>
+    private static T? Cached<T>(Dictionary<(Color, int), T> cache, Color color, double alpha, Func<Color, double, T> build)
+        where T : Freezable
     {
         int step = AlphaBucket(alpha);
         if (step == 0) return null;
+        if (cache.TryGetValue((color, step), out var cached)) return cached;
 
-        int key = (HueBucket(hue) * (AlphaSteps + 1)) + step;
-        if (_waveBrushes.TryGetValue(key, out var cached)) return cached;
+        // Colors and steps are both rounded, so this stays small; a long run of covers
+        // could still fill it, and then it simply starts again.
+        if (cache.Count >= MaxCached) cache.Clear();
 
-        var c = Neon(HueBucket(hue) * HueStep, 0.6d);
-        var brush = new LinearGradientBrush
+        var made = build(color, (double)step / AlphaSteps);
+        made.Freeze();
+        return cache[(color, step)] = made;
+    }
+
+    /// <summary>A vertical bar of light, clear at both sides and solid in the middle.</summary>
+    private Brush? WaveBrush(Color c, double alpha) =>
+        Cached<Brush>(_waveBrushes, c, alpha, static (c, k) => new LinearGradientBrush
         {
             StartPoint = new Point(0d, 0.5d),
             EndPoint = new Point(1d, 0.5d),
             GradientStops =
             {
                 new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 0d),
-                new GradientStop(Color.FromArgb(Alpha(0.92d * step / AlphaSteps), c.R, c.G, c.B), 0.5d),
+                new GradientStop(Color.FromArgb(Alpha(0.92d * k), c.R, c.G, c.B), 0.5d),
                 new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1d),
             },
-        };
-        brush.Freeze();
+        });
 
-        _waveBrushes[key] = brush;
-        return brush;
-    }
+    /// <summary>A soft round halo.</summary>
+    private Brush? GlowBrush(Color c, double alpha) =>
+        Cached<Brush>(_glowBrushes, c, alpha, static (c, k) => new RadialGradientBrush(
+            Color.FromArgb(Alpha(0.59d * k), c.R, c.G, c.B),
+            Color.FromArgb(0, c.R, c.G, c.B)));
 
-    /// <summary>A soft round halo for one hue and opacity; null when it would not show.</summary>
-    private Brush? GlowBrush(double hue, double alpha)
-    {
-        int step = AlphaBucket(alpha);
-        if (step == 0) return null;
+    /// <summary>A solid fill.</summary>
+    private Brush? DotBrush(Color c, double alpha) =>
+        Cached<Brush>(_dotBrushes, c, alpha, static (c, k) => new SolidColorBrush(Color.FromArgb(Alpha(k), c.R, c.G, c.B)));
 
-        int key = (HueBucket(hue) * (AlphaSteps + 1)) + step;
-        if (_glowBrushes.TryGetValue(key, out var cached)) return cached;
-
-        var c = Neon(HueBucket(hue) * HueStep, 0.6d);
-        var brush = new RadialGradientBrush(
-            Color.FromArgb(Alpha(0.59d * step / AlphaSteps), c.R, c.G, c.B),
-            Color.FromArgb(0, c.R, c.G, c.B));
-        brush.Freeze();
-
-        _glowBrushes[key] = brush;
-        return brush;
-    }
-
-    /// <summary>A solid fill for one hue and opacity; null when it would not show.</summary>
-    private Brush? DotBrush(double hue, double alpha, bool hot)
-    {
-        int step = AlphaBucket(alpha);
-        if (step == 0) return null;
-
-        int key = (((HueBucket(hue) * (AlphaSteps + 1)) + step) * 2) + (hot ? 1 : 0);
-        if (_dotBrushes.TryGetValue(key, out var cached)) return cached;
-
-        var c = Neon(HueBucket(hue) * HueStep, hot ? 0.85d : 0.6d);
-        var brush = new SolidColorBrush(Color.FromArgb(Alpha((double)step / AlphaSteps), c.R, c.G, c.B));
-        brush.Freeze();
-
-        _dotBrushes[key] = brush;
-        return brush;
-    }
-
-    /// <summary>The pen a spark's trail is drawn with, for one hue and opacity; null when it would not show.</summary>
-    private Pen? SparkPen(double hue, double alpha)
-    {
-        int step = AlphaBucket(alpha);
-        if (step == 0) return null;
-
-        int key = (HueBucket(hue) * (AlphaSteps + 1)) + step;
-        if (_sparkPens.TryGetValue(key, out var cached)) return cached;
-
-        var c = Neon(HueBucket(hue) * HueStep, 0.65d);
-        var brush = new SolidColorBrush(Color.FromArgb(Alpha((double)step / AlphaSteps), c.R, c.G, c.B));
-        brush.Freeze();
-
-        var pen = new Pen(brush, 1.6d) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        pen.Freeze();
-
-        _sparkPens[key] = pen;
-        return pen;
-    }
+    /// <summary>The pen a spark's trail is drawn with.</summary>
+    private Pen? SparkPen(Color c, double alpha) =>
+        Cached(_sparkPens, c, alpha, static (c, k) => new Pen(new SolidColorBrush(Color.FromArgb(Alpha(k), c.R, c.G, c.B)), 1.6d)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+        });
 
     // ---- Helpers -------------------------------------------------------------
 
@@ -835,9 +750,6 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
     private static byte Alpha(double opacity) => (byte)Math.Round(Math.Clamp(opacity, 0d, 1d) * 255d);
 
     private static double Wrap(double hue) => ((hue % 360d) + 360d) % 360d;
-
-    /// <summary>The shorter way round the color wheel from one hue to another, in degrees.</summary>
-    private static double Turn(double from, double to) => ((((to - from) % 360d) + 540d) % 360d) - 180d;
 
     private static double Ease(double seconds, double timeConstant) => 1d - Math.Exp(-seconds / timeConstant);
 }
