@@ -27,6 +27,14 @@ internal sealed class MediaSessionService : IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly AlbumArtCache _artCache = new();
+    private readonly PlayerWindowTitle _windowTitle;
+
+    /// <summary>
+    /// The title of the track the player's window has just moved on from, and until when
+    /// the session is assumed to still be describing it. See <see cref="OnTrackNamed"/>.
+    /// </summary>
+    private string? _staleTitle;
+    private DateTime _staleUntil;
 
     private SessionManager? _manager;
     private Session? _session;
@@ -39,6 +47,14 @@ internal sealed class MediaSessionService : IDisposable
 
     private bool _disposed;
 
+    /// <summary>The length the session last reported, to notice a new track by.</summary>
+    private TimeSpan _lastLength;
+
+    /// <summary>
+    /// How often the current track is checked while playing. See <see cref="WatchAsync"/>.
+    /// </summary>
+    private static readonly TimeSpan WatchInterval = TimeSpan.FromMilliseconds(500);
+
     public TrackInfo? Current { get; private set; }
 
     /// <summary>
@@ -50,7 +66,40 @@ internal sealed class MediaSessionService : IDisposable
     /// <summary>Raised on the UI thread. A null payload means nothing is playing.</summary>
     public event EventHandler<TrackInfo?>? TrackChanged;
 
-    public MediaSessionService(Dispatcher dispatcher) => _dispatcher = dispatcher;
+    public MediaSessionService(Dispatcher dispatcher)
+    {
+        _dispatcher = dispatcher;
+        _windowTitle = new PlayerWindowTitle(dispatcher);
+        _windowTitle.TrackNamed += OnTrackNamed;
+    }
+
+    /// <summary>
+    /// The player's window has named a new track, seconds before its session will. Shows
+    /// it now with what is known (the artist and title), keeping the rest of the last
+    /// track until the session catches up and fills in the album and cover.
+    /// </summary>
+    /// <remarks>
+    /// Until then the session goes on describing the old track. Publishing that would
+    /// flip the widget back, so the old title is held off for a few seconds, or until the
+    /// session reports anything else.
+    /// </remarks>
+    private void OnTrackNamed(string artist, string title)
+    {
+        var current = Current;
+        if (_disposed || current is null) return;
+        if (string.Equals(current.Title, title, StringComparison.Ordinal) &&
+            string.Equals(current.Artist, artist, StringComparison.Ordinal)) return;
+
+        _staleTitle = current.Title;
+        _staleUntil = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+
+        // The token makes any refresh already under way, which would carry the old
+        // track, count as superseded.
+        int token = Interlocked.Increment(ref _refreshToken);
+        Publish(current with { Title = title, Artist = artist, AlbumTitle = string.Empty, IsPlaying = true }, token);
+
+        if (_session is { } session) _ = RefreshIfChangedAsync(session);
+    }
 
     public async Task StartAsync()
     {
@@ -60,6 +109,7 @@ internal sealed class MediaSessionService : IDisposable
             _manager.CurrentSessionChanged += OnCurrentSessionChanged;
             AttachSession(_manager.GetCurrentSession());
             await RefreshAsync();
+            _ = WatchAsync();
         }
         catch (Exception ex)
         {
@@ -89,6 +139,7 @@ internal sealed class MediaSessionService : IDisposable
         if (_session is null)
         {
             DebugLog.Write("no active media session");
+            _windowTitle.Watch(null);
             return;
         }
 
@@ -96,6 +147,8 @@ internal sealed class MediaSessionService : IDisposable
         _session.PlaybackInfoChanged += OnPlaybackInfoChanged;
         _session.TimelinePropertiesChanged += OnTimelinePropertiesChanged;
         DebugLog.Write($"attached session: {_session.SourceAppUserModelId}");
+
+        _windowTitle.Watch(_session.SourceAppUserModelId);
 
         // Arm the clock straight away. Waiting for the first event would leave it
         // blind for however long the source app takes to publish one, which for a
@@ -116,7 +169,10 @@ internal sealed class MediaSessionService : IDisposable
 
     private void OnMediaPropertiesChanged(Session sender, MediaPropertiesChangedEventArgs args)
     {
-        if (!_disposed) _ = RefreshAsync();
+        // Decoded again rather than taken from the cache: the watch below can see a new
+        // title before the player has swapped the thumbnail, and this event is the
+        // player saying its properties, cover included, are now complete.
+        if (!_disposed) _ = RefreshAsync(freshArt: true);
     }
 
     private void OnPlaybackInfoChanged(Session sender, PlaybackInfoChangedEventArgs args)
@@ -136,7 +192,70 @@ internal sealed class MediaSessionService : IDisposable
     /// </summary>
     private void OnTimelinePropertiesChanged(Session sender, TimelinePropertiesChangedEventArgs args)
     {
-        if (!_disposed) AnchorClock(sender);
+        if (_disposed) return;
+        AnchorClock(sender);
+
+        // A new length is a new track, and it is reported before the title is. Look
+        // straight away rather than waiting for the next watch.
+        try
+        {
+            var timeline = sender.GetTimelineProperties();
+            var length = timeline.EndTime - timeline.StartTime;
+            if (length == _lastLength) return;
+
+            _lastLength = length;
+            _ = RefreshIfChangedAsync(sender);
+        }
+        catch (Exception ex)
+        {
+            DebugLog.Write($"timeline read failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Checks the current track twice a second while something plays, and refreshes
+    /// when it is not the one on screen.
+    /// </summary>
+    /// <remarks>
+    /// Spotify announces a new track's title and cover through the properties event 2
+    /// to 9 seconds after the track starts, though the properties themselves already say
+    /// it 2 to 4 seconds sooner. Skip quickly and some tracks are never announced at all.
+    /// Measured: the title read this way led the event every time, and caught tracks the
+    /// event missed. The check is one call into the session and a string comparison.
+    /// </remarks>
+    private async Task WatchAsync()
+    {
+        using var timer = new PeriodicTimer(WatchInterval);
+
+        while (!_disposed && await timer.WaitForNextTickAsync())
+        {
+            if (_session is { } session && Current?.IsPlaying == true)
+                await RefreshIfChangedAsync(session);
+        }
+    }
+
+    /// <summary>Refreshes when the session's track is not the one last published.</summary>
+    private async Task RefreshIfChangedAsync(Session session)
+    {
+        try
+        {
+            var properties = await session.TryGetMediaPropertiesAsync();
+            if (properties is null || _disposed || !ReferenceEquals(session, _session)) return;
+
+            var current = Current;
+            if (current is not null &&
+                current.Title == (properties.Title ?? string.Empty) &&
+                current.AlbumTitle == (properties.AlbumTitle ?? string.Empty))
+                return;
+
+            DebugLog.Write($"track change seen before the player announced it: '{properties.Title}'");
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            // The session can close between ticks; the next one, or an event, catches up.
+            DebugLog.Write($"track watch failed: {ex.Message}");
+        }
     }
 
     private void AnchorClock(Session session)
@@ -193,7 +312,7 @@ internal sealed class MediaSessionService : IDisposable
 
     // ---- Refresh ----------------------------------------------------------
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(bool freshArt = false)
     {
         int token = Interlocked.Increment(ref _refreshToken);
 
@@ -215,7 +334,14 @@ internal sealed class MediaSessionService : IDisposable
                 return;
             }
 
-            var art = await _artCache.GetAsync(properties);
+            // The session still describing the track the window has moved on from.
+            if (_staleTitle is { } stale && DateTime.UtcNow < _staleUntil &&
+                string.Equals(properties.Title ?? string.Empty, stale, StringComparison.Ordinal))
+                return;
+
+            _staleTitle = null;
+
+            var art = await _artCache.GetAsync(properties, freshArt);
 
             // Some sources leave Artist empty and populate AlbumArtist instead.
             string artist = string.IsNullOrWhiteSpace(properties.Artist)
@@ -296,6 +422,7 @@ internal sealed class MediaSessionService : IDisposable
         _disposed = true;
 
         DetachSession();
+        _windowTitle.Dispose();
         if (_manager is not null)
             _manager.CurrentSessionChanged -= OnCurrentSessionChanged;
     }

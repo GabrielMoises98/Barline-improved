@@ -48,13 +48,17 @@ internal sealed class AlbumArtCache
     private readonly Queue<string> _insertionOrder = new();
     private readonly object _gate = new();
 
-    public async Task<ImageSource?> GetAsync(GlobalSystemMediaTransportControlsSessionMediaProperties props)
+    /// <param name="fresh">
+    /// Decode it again even if this track is cached, replacing what was cached. For when
+    /// the player says its cover is now final, which it may not have been when first read.
+    /// </param>
+    public async Task<ImageSource?> GetAsync(GlobalSystemMediaTransportControlsSessionMediaProperties props, bool fresh = false)
     {
         string key = $"{props.Title}{props.Artist}{props.AlbumTitle}";
 
         lock (_gate)
         {
-            if (_cache.TryGetValue(key, out var cached))
+            if (!fresh && _cache.TryGetValue(key, out var cached))
                 return cached;
         }
 
@@ -63,11 +67,11 @@ internal sealed class AlbumArtCache
         lock (_gate)
         {
             // A concurrent refresh may have populated it already.
-            if (_cache.TryGetValue(key, out var raced))
+            if (!fresh && _cache.TryGetValue(key, out var raced))
                 return raced;
 
+            if (!_cache.ContainsKey(key)) _insertionOrder.Enqueue(key);
             _cache[key] = decoded;
-            _insertionOrder.Enqueue(key);
             while (_insertionOrder.Count > MaxEntries)
                 _cache.Remove(_insertionOrder.Dequeue());
         }
