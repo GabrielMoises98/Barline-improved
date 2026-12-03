@@ -6,7 +6,8 @@ namespace Barline.Tests;
 
 /// <summary>
 /// The beat effect's colors: with a cover, the cover's own color, kept close and only
-/// lifted enough to glow; without one, or for a colorless one, the color wheel.
+/// lifted enough to glow, or white or silver for a colorless one; with no cover at all,
+/// the color wheel.
 /// </summary>
 public class BeatPaletteTests
 {
@@ -107,12 +108,44 @@ public class BeatPaletteTests
     [InlineData(128, 128, 128)]
     [InlineData(250, 248, 246)]
     [InlineData(20, 18, 22)]
-    public void A_nearly_colorless_cover_falls_back_to_the_wheel(byte r, byte g, byte b)
+    [InlineData(255, 255, 255)]
+    [InlineData(0, 0, 0)]
+    public void A_colorless_cover_is_drawn_in_white_or_silver_not_the_wheel(byte r, byte g, byte b)
     {
         var palette = SettledOn(Color.FromRgb(r, g, b));
 
-        Assert.False(palette.Tinted);
-        Assert.InRange(Body(palette).Saturation, 0.9d, 1d);
+        Assert.True(palette.Tinted);
+
+        // Every part of it gray, the hot cores and the soft glows as well as the bodies.
+        foreach (double role in new[] { 0.55d, BeatPalette.BaseLightness, 0.75d, 0.85d })
+        {
+            var color = palette.ColorFor(palette.Hue, role);
+            Assert.InRange(BeatPalette.Chroma(color), 0d, 2d / 255d);
+            Assert.InRange(ColorMath.ToHsl(color).Lightness, BeatPalette.Silver - 0.1d, 1d);
+        }
+    }
+
+    [Fact]
+    public void A_lighter_colorless_cover_is_drawn_lighter()
+    {
+        double dark = Body(SettledOn(ColorMath.FromHsl(0d, 0d, 0.1d))).Lightness;
+        double mid = Body(SettledOn(ColorMath.FromHsl(0d, 0d, 0.5d))).Lightness;
+        double light = Body(SettledOn(ColorMath.FromHsl(0d, 0d, 0.9d))).Lightness;
+
+        // Silver for a dark cover, white for a light one.
+        Assert.InRange(dark, BeatPalette.Silver - 0.03d, BeatPalette.Silver + 0.07d);
+        Assert.True(mid > dark + 0.1d);
+        Assert.True(light > mid + 0.1d);
+        Assert.InRange(light, 0.9d, 1d);
+    }
+
+    [Fact]
+    public void Moving_from_a_colored_cover_to_a_colorless_one_leaves_no_color_behind()
+    {
+        var palette = SettledOn(ColorMath.FromHsl(330d, 0.8d, 0.5d));
+        for (double t = 0d; t < 5d; t += Frame) palette.Update(Color.FromRgb(200, 200, 200), Frame, 0.5d);
+
+        Assert.InRange(BeatPalette.Chroma(palette.ColorFor(palette.Hue, BeatPalette.BaseLightness)), 0d, 2d / 255d);
     }
 
     [Fact]

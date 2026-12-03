@@ -98,7 +98,10 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
     /// <summary>How many bands the spectrum currently has.</summary>
     public Func<int>? BandCount { get; set; }
 
-    /// <summary>The color to draw in, usually the album art's; null to wheel through every hue.</summary>
+    /// <summary>
+    /// The color to draw in: the album art's, or its gray for a cover with no color, drawn
+    /// in white or silver. Null when there is no cover, to wheel through every hue.
+    /// </summary>
     public Func<Color?>? TintSource { get; set; }
 
     /// <summary>Where along the taskbar the bursts start, 0..1 across it; null for the middle.</summary>

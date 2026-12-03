@@ -5,8 +5,9 @@ namespace Barline.Ui;
 /// <summary>
 /// The colors the beat effect draws in. Given the album art's color it uses that color
 /// itself, the way the night sky does: its saturation kept, its lightness lifted only as
-/// far as it needs to glow, and its hue moved by a few degrees at most. Without one, or
-/// for a cover with next to no color in it, it wheels through vivid hues instead.
+/// far as it needs to glow, and its hue moved by a few degrees at most. A colorless
+/// cover, given as a gray, is drawn in white or silver by its own lightness, the way the
+/// night sky's stars go white. Only with no cover at all does it wheel through vivid hues.
 /// </summary>
 /// <remarks>
 /// Everything drawn asks for a color by hue and by a lightness that says what it is: the
@@ -18,13 +19,19 @@ namespace Barline.Ui;
 internal sealed class BeatPalette
 {
     /// <summary>
-    /// A cover whose strongest channel is within this much of its weakest, 0..1, counts
-    /// as colorless: grays, near-whites and near-blacks, which have no hue worth drawing in.
+    /// A cover color whose strongest channel is within this much of its weakest, 0..1,
+    /// counts as colorless: grays, near-whites and near-blacks, drawn in white or silver.
     /// </summary>
     public const double ColorlessChroma = 0.06d;
 
     /// <summary>The least lightness a cover's color is drawn at, so a dark cover still glows.</summary>
     public const double GlowFloor = 0.5d;
+
+    /// <summary>
+    /// The lightness a black cover is drawn at: silver. Lighter colorless covers are
+    /// drawn lighter in step, up to white for a white one.
+    /// </summary>
+    public const double Silver = 0.65d;
 
     /// <summary>The lightness the body of a thing is drawn at; see the remarks.</summary>
     public const double BaseLightness = 0.6d;
@@ -43,15 +50,15 @@ internal sealed class BeatPalette
     private double _hue = 200d, _saturation = WheelSaturation, _lightness = BaseLightness, _time;
     private int _accent;
 
-    /// <summary>True while the colors follow a cover rather than the wheel.</summary>
+    /// <summary>True while the colors follow a cover, colorless ones included, rather than the wheel.</summary>
     public bool Tinted { get; private set; }
 
     /// <summary>The hue everything is built around right now, in degrees.</summary>
     public double Hue => _hue;
 
     /// <summary>
-    /// Moves the colors on by <paramref name="dt"/> seconds, toward the cover's color
-    /// when there is one with color in it, round the wheel otherwise, quicker while the
+    /// Moves the colors on by <paramref name="dt"/> seconds: toward the cover's color when
+    /// there is a cover, round the wheel when there is none (null), quicker while the
     /// music is loud.
     /// </summary>
     public void Update(Color? cover, double dt, double energy)
@@ -59,11 +66,19 @@ internal sealed class BeatPalette
         _time += dt;
         double ease = 1d - Math.Exp(-dt / Settle);
 
-        Tinted = cover is { } c && Chroma(c) >= ColorlessChroma;
+        Tinted = cover is not null;
 
-        if (Tinted)
+        if (cover is { } c && Chroma(c) < ColorlessChroma)
         {
-            var (hue, saturation, lightness) = ColorMath.ToHsl(cover!.Value);
+            // Colorless: white or silver, lighter for a lighter cover. The hue is left
+            // where it is, since without saturation it shows nowhere.
+            var (_, _, lightness) = ColorMath.ToHsl(c);
+            _saturation += (0d - _saturation) * ease;
+            _lightness += ((Silver + ((1d - Silver) * lightness)) - _lightness) * ease;
+        }
+        else if (cover is { } colored)
+        {
+            var (hue, saturation, lightness) = ColorMath.ToHsl(colored);
 
             // The cover's own hue, swaying a few degrees either side of it.
             double target = hue + Spread(Math.Sin(_time * 0.35d) * 18d);

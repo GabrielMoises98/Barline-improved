@@ -76,6 +76,46 @@ internal static class AlbumArtPalette
         }
     }
 
+    /// <summary>
+    /// How light a piece of album art is overall, 0 (black) to 1 (white): the mean
+    /// lightness of its opaque pixels. Null when it cannot be sampled.
+    /// </summary>
+    /// <remarks>
+    /// For covers <see cref="TryExtractSeed"/> finds no hue in. A black-and-white cover
+    /// still has a lightness of its own, and the taskbar effects draw it in white or
+    /// silver by it rather than in colors the cover does not have.
+    /// </remarks>
+    public static double? TryExtractLightness(ImageSource? art)
+    {
+        if (art is not BitmapSource bitmap) return null;
+
+        try
+        {
+            byte[]? pixels = TrySample(bitmap, out int sampled);
+            if (pixels is null || sampled <= 0) return null;
+
+            double sum = 0d;
+            int counted = 0;
+
+            for (int i = 0; i + 3 < pixels.Length; i += 4)
+            {
+                if (pixels[i + 3] < 200) continue;           // effectively transparent
+
+                byte max = Math.Max(pixels[i], Math.Max(pixels[i + 1], pixels[i + 2]));
+                byte min = Math.Min(pixels[i], Math.Min(pixels[i + 1], pixels[i + 2]));
+                sum += (max + min) / 510d;
+                counted++;
+            }
+
+            return counted == 0 ? null : sum / counted;
+        }
+        catch (Exception ex)
+        {
+            DebugLog.Write($"album art lightness failed: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>Scales the art down and returns its pixels as BGRA32.</summary>
     private static byte[]? TrySample(BitmapSource bitmap, out int sampled)
     {

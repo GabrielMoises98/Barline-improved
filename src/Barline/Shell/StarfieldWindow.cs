@@ -186,7 +186,9 @@ internal sealed class StarfieldWindow : Window
     {
         LevelSource = levels => _analyzer.TryGetLevels(levels),
         BandCount = () => _analyzer.BandCount,
-        TintSource = () => LyricsTypography.ArtColor,
+        // A cover with no color is drawn in white or silver by its gray; only with no
+        // cover at all is there nothing to follow.
+        TintSource = () => LyricsTypography.ArtColor ?? LyricsTypography.ArtGray,
         OriginSource = WidgetFraction,
     };
 

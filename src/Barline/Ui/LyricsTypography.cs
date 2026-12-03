@@ -24,6 +24,14 @@ internal static class LyricsTypography
     /// </summary>
     public static Color? ArtColor { get; set; }
 
+    /// <summary>
+    /// The current album art as a gray at its own lightness when it has no color worth
+    /// using (black and white, gray, near-black or near-white), so the taskbar effects
+    /// can draw it in white or silver. Null when the art has a color, and when nothing
+    /// with art is playing. Set alongside <see cref="ArtColor"/>.
+    /// </summary>
+    public static Color? ArtGray { get; set; }
+
     public static Color TextColor(LyricsAppearance appearance) =>
         appearance.TextColorFromArt && ArtColor is { } art
             ? art
