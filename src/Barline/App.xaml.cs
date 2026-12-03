@@ -59,6 +59,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Drawn on the CPU rather than the GPU. Every window here is transparent, and a
+        // transparent WPF window drawn on the GPU is copied back to the CPU every frame
+        // to be handed to Windows. For a strip of taskbar that copy cost more than the
+        // drawing: software rendering halved the CPU use with the night sky on, and
+        // dropped about 100 MB that the GPU device was holding.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+
         // Before the instance lock and before any data is read: a relaunch without
         // package identity starts the real app and leaves. See UpdateRelaunch.
         if (UpdateRelaunch.HandOver(e.Args))

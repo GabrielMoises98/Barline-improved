@@ -40,10 +40,6 @@ internal sealed partial class Starfield : FrameworkElement
         /// <summary>The bob's own speed and size.</summary>
         public double BobRate, BobSize;
 
-        // Brushes built for the color last drawn, so a frame allocates nothing per star.
-        public Color Cached;
-        public Brush? Glow;
-        public Brush? Core;
     }
 
     /// <summary>Real star colors, roughly in the proportions the night sky has them.</summary>
@@ -204,9 +200,12 @@ internal sealed partial class Starfield : FrameworkElement
 
         Update(dt);
 
-        // Paused, the sky only twinkles, and twenty frames a second is plenty for that.
+        // Thirty frames a second while playing: the sky drifts slowly, and each frame
+        // redraws a whole taskbar's width on every monitor. Paused, it only twinkles,
+        // and twenty is plenty for that.
         _sinceDraw += dt;
-        if (!IsPlaying && _meteors.Count == 0 && _sinceDraw < 0.05d) return;
+        double frame = IsPlaying || _meteors.Count > 0 ? 1d / 30d : 1d / 20d;
+        if (_sinceDraw < frame - 0.004d) return;
         _sinceDraw = 0d;
 
         InvalidateVisual();
@@ -536,16 +535,36 @@ internal sealed partial class Starfield : FrameworkElement
         return Color.FromRgb(Mix(star.Hue.R, _tint.R), Mix(star.Hue.G, _tint.G), Mix(star.Hue.B, _tint.B));
     }
 
-    private static void BuildBrushes(Star star, Color color)
+    /// <summary>Opacity steps a star's brushes come in.</summary>
+    private const int OpacitySteps = 24;
+
+    private static readonly Dictionary<(Color Color, int Step), (Brush Glow, Brush Core)> StarBrushes = [];
+
+    /// <summary>
+    /// A star's glow and core at a color and opacity. The opacity is baked into the
+    /// brushes rather than pushed as a layer: an opacity layer per star made the render
+    /// thread draw every star off-screen first, every frame, in every sky.
+    /// </summary>
+    private static (Brush Glow, Brush Core) BrushesFor(Color color, double opacity)
     {
+        int step = Math.Clamp((int)Math.Round(opacity * OpacitySteps), 1, OpacitySteps);
+        if (StarBrushes.TryGetValue((color, step), out var cached)) return cached;
+
+        // Colors and steps are both coarse, so this stays small; clear it if a long run
+        // of cover tints ever fills it.
+        if (StarBrushes.Count > 4096) StarBrushes.Clear();
+
+        double k = step / (double)OpacitySteps;
+        byte A(double alpha) => (byte)Math.Round(alpha * k);
+
         // Light, not a disc: bright in the middle and falling away smoothly.
         var glow = new RadialGradientBrush
         {
             GradientStops =
             {
-                new GradientStop(Color.FromArgb(255, color.R, color.G, color.B), 0d),
-                new GradientStop(Color.FromArgb(110, color.R, color.G, color.B), 0.18d),
-                new GradientStop(Color.FromArgb(28, color.R, color.G, color.B), 0.5d),
+                new GradientStop(Color.FromArgb(A(255), color.R, color.G, color.B), 0d),
+                new GradientStop(Color.FromArgb(A(110), color.R, color.G, color.B), 0.18d),
+                new GradientStop(Color.FromArgb(A(28), color.R, color.G, color.B), 0.5d),
                 new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1d),
             },
         };
@@ -553,12 +572,10 @@ internal sealed partial class Starfield : FrameworkElement
 
         // The core burns nearly white whatever the star's color.
         byte White(byte c) => (byte)(c + ((255 - c) * 0.7d));
-        var core = new SolidColorBrush(Color.FromRgb(White(color.R), White(color.G), White(color.B)));
+        var core = new SolidColorBrush(Color.FromArgb(A(255), White(color.R), White(color.G), White(color.B)));
         core.Freeze();
 
-        star.Cached = color;
-        star.Glow = glow;
-        star.Core = core;
+        return StarBrushes[(color, step)] = (glow, core);
     }
 
     /// <summary>Where a star is drawn: a slow bob, and a little lift while the band under it peaks.</summary>
@@ -583,27 +600,23 @@ internal sealed partial class Starfield : FrameworkElement
         double opacity = brightness * Brightness;
         if (opacity < 0.02d) return;
 
-        var color = HueOf(star);
-        if (star.Glow is null || star.Cached != color) BuildBrushes(star, color);
+        var (glowBrush, coreBrush) = BrushesFor(HueOf(star), Math.Min(1d, opacity));
 
         double radius = star.Radius * (1d + (react * level * 0.2d) + (react * hit * 0.9d));
         var center = new Point(star.X, DrawnY(star));
 
-        dc.PushOpacity(Math.Min(1d, opacity));
-
         double glowRadius = radius * (3.2d + (react * hit * 2.5d));
-        dc.DrawEllipse(star.Glow, null, center, glowRadius, glowRadius);
+        dc.DrawEllipse(glowBrush, null, center, glowRadius, glowRadius);
 
         // Diffraction spikes on the bright ones, flaring out while the band under them peaks.
         if (star.Spiky && brightness > 0.35d)
         {
             double spike = radius * (4.5d + (react * 10d * hit));
-            dc.DrawEllipse(star.Glow, null, center, spike, 0.75d);
-            dc.DrawEllipse(star.Glow, null, center, 0.75d, spike * 0.8d);
+            dc.DrawEllipse(glowBrush, null, center, spike, 0.75d);
+            dc.DrawEllipse(glowBrush, null, center, 0.75d, spike * 0.8d);
         }
 
-        dc.DrawEllipse(star.Core, null, center, radius * 0.65d, radius * 0.65d);
-        dc.Pop();
+        dc.DrawEllipse(coreBrush, null, center, radius * 0.65d, radius * 0.65d);
     }
 
     private void DrawConstellations(DrawingContext dc, double react, double width)
