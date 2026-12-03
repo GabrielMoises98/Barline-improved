@@ -969,8 +969,13 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
                 best = Math.Min(best, Math.Max(first, second));
             }
 
+            // Against the width the lyric has when it is on screen, not the current
+            // one: a line arriving while hovered would otherwise be squeezed to the
+            // hover width, wrap onto a third line, trim, and stay that way after.
+            double room = Math.Max(1d, LyricWidthAvailable);
+
             if (!double.IsInfinity(best))
-                width = Math.Min(best + 2d, Math.Max(1d, _textWidth));
+                width = WidenUntilItFits(Math.Min(best + 2d, room), room);
         }
 
         foreach (var block in new[] { LyricsText, LyricsHalo })
@@ -981,6 +986,28 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
         // The width the bars and the text-matched count measure has just changed.
         UpdateTextFades();
+
+    }
+
+    /// <summary>
+    /// The narrowest width, from the balanced one up to the room there is, at which the
+    /// whole lyric lays out in the lines that fit, so it is never trimmed for being a
+    /// pixel too narrow.
+    /// </summary>
+    private double WidenUntilItFits(double width, double room)
+    {
+        var formatted = Format(LyricsText, _shownLyric);
+        double lineHeight = LyricsText.LineHeight > 0 ? LyricsText.LineHeight : LyricsText.FontSize * 1.3d;
+        formatted.LineHeight = lineHeight;
+        double allowed = (_lyricMaxLines * lineHeight) + 0.5d;
+
+        for (double w = width; w < room; w += 2d)
+        {
+            formatted.MaxTextWidth = w;
+            if (formatted.Height <= allowed) return w;
+        }
+
+        return room;
     }
 
     private double FitFontSize(double largest)
@@ -1693,10 +1720,11 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         _sungBrush = new SolidColorBrush(LyricsTypography.TextColor(appearance));
         _unsungBrush = new SolidColorBrush(LyricsTypography.UnsungColor(appearance));
 
+        var pieces = WordPieces(line, _lyricWords, appearance);
+
         for (int i = 0; i < _lyricWords.Count; i++)
         {
-            string word = LyricsTypography.Present(_lyricWords[i].Text, appearance);
-            _lyricRuns[i] = new Run(i + 1 < _lyricWords.Count ? word + " " : word)
+            _lyricRuns[i] = new Run(pieces[i])
             {
                 Foreground = _unsungBrush,
             };
@@ -1704,6 +1732,52 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         }
 
         PaintLyricWords();
+    }
+
+    /// <summary>
+    /// Cuts the line into one piece per timed word, so the pieces put together are
+    /// exactly the line as written.
+    /// </summary>
+    /// <remarks>
+    /// Timed words are often syllables ("euro-", "pa-", "pa,"), so joining them with
+    /// spaces showed "euro- pa- pa," for "euro-pa-pa,": wider than the line that was
+    /// measured, which then wrapped onto a line too many and was cut off. Each piece
+    /// runs from its word to the next one, taking the spacing between them with it.
+    /// If a word cannot be found in the line, it falls back to joining with spaces.
+    /// </remarks>
+    internal static string[] WordPieces(string line, IReadOnlyList<LyricWord> words, LyricsAppearance appearance)
+    {
+        var pieces = new string[words.Count];
+        var starts = new int[words.Count];
+        int at = 0;
+
+        for (int i = 0; i < words.Count; i++)
+        {
+            string word = LyricsTypography.Present(words[i].Text, appearance);
+            int found = word.Length == 0 ? at : line.IndexOf(word, at, StringComparison.Ordinal);
+
+            if (found < 0)
+            {
+                for (int j = 0; j < words.Count; j++)
+                {
+                    string w = LyricsTypography.Present(words[j].Text, appearance);
+                    pieces[j] = j + 1 < words.Count ? w + " " : w;
+                }
+
+                return pieces;
+            }
+
+            starts[i] = i == 0 ? 0 : found;
+            at = found + word.Length;
+        }
+
+        for (int i = 0; i < words.Count; i++)
+        {
+            int end = i + 1 < words.Count ? starts[i + 1] : line.Length;
+            pieces[i] = line[starts[i]..end];
+        }
+
+        return pieces;
     }
 
     /// <summary>Colors the words for the current moment: sung, being sung, still to come.</summary>
