@@ -173,6 +173,29 @@ internal partial class SettingsWindow : Window
         TitleGlowToggle.Unchecked += (_, _) => Mutate(s => s.TitleGlow = false);
         CoverGlowToggle.Checked += (_, _) => Mutate(s => s.CoverGlow = true);
         CoverGlowToggle.Unchecked += (_, _) => Mutate(s => s.CoverGlow = false);
+        GlowBeatToggle.Checked += (_, _) => Mutate(s => s.GlowBeatPulse = true);
+        GlowBeatToggle.Unchecked += (_, _) => Mutate(s => s.GlowBeatPulse = false);
+        CoverBounceToggle.Checked += (_, _) => Mutate(s => s.CoverBeatBounce = true);
+        CoverBounceToggle.Unchecked += (_, _) => Mutate(s => s.CoverBeatBounce = false);
+        SongChangeToggle.Checked += (_, _) => Mutate(s => s.SongChangeAnimation = true);
+        SongChangeToggle.Unchecked += (_, _) => Mutate(s => s.SongChangeAnimation = false);
+        PeaksToggle.Checked += (_, _) => { Mutate(s => s.VisualizerPeaks = true); PreviewBars.ShowPeaks = true; };
+        PeaksToggle.Unchecked += (_, _) => { Mutate(s => s.VisualizerPeaks = false); PreviewBars.ShowPeaks = false; };
+        SkyToggle.Checked += (_, _) => { Mutate(s => s.StarfieldEnabled = true); SkyRows.Visibility = Visibility.Visible; };
+        SkyToggle.Unchecked += (_, _) => { Mutate(s => s.StarfieldEnabled = false); SkyRows.Visibility = Visibility.Collapsed; };
+        SkyConstellationsToggle.Checked += (_, _) => Mutate(s => s.StarConstellations = true);
+        SkyConstellationsToggle.Unchecked += (_, _) => Mutate(s => s.StarConstellations = false);
+        SkyMeteorsToggle.Checked += (_, _) => Mutate(s => s.StarShootingStars = true);
+        SkyMeteorsToggle.Unchecked += (_, _) => Mutate(s => s.StarShootingStars = false);
+        SkyNebulaToggle.Checked += (_, _) => Mutate(s => s.StarNebula = true);
+        SkyNebulaToggle.Unchecked += (_, _) => Mutate(s => s.StarNebula = false);
+        SkyTintToggle.Checked += (_, _) => Mutate(s => s.StarArtTint = true);
+        SkyTintToggle.Unchecked += (_, _) => Mutate(s => s.StarArtTint = false);
+        SkySpaceToggle.Checked += (_, _) => { Mutate(s => s.StarSpaceObjects = true); SkySpaceRows.Visibility = Visibility.Visible; };
+        SkySpaceToggle.Unchecked += (_, _) => { Mutate(s => s.StarSpaceObjects = false); SkySpaceRows.Visibility = Visibility.Collapsed; };
+        WidgetBgNoneOption.Checked += (_, _) => OnBackgroundChosen(WidgetBackground.None);
+        WidgetBgColorOption.Checked += (_, _) => OnBackgroundChosen(WidgetBackground.ArtGradient);
+        WidgetBgCoverOption.Checked += (_, _) => OnBackgroundChosen(WidgetBackground.BlurredCover);
 
         FadeSequentialOption.Checked += (_, _) => Mutate(s => s.LyricsFadeStyle = LyricsFadeStyle.Sequential);
         FadeCrossOption.Checked += (_, _) => Mutate(s => s.LyricsFadeStyle = LyricsFadeStyle.Crossfade);
@@ -286,6 +309,84 @@ internal partial class SettingsWindow : Window
                 GlowStrengthSlider, GlowStrengthText,
                 WidgetSettings.MinGlowStrength, WidgetSettings.MaxGlowStrength, 5d,
                 value => Mutate(s => s.GlowStrength = (int)Math.Round(value)),
+                value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                SkyGalaxiesSlider, SkyGalaxiesText,
+                WidgetSettings.MinStarGalaxies, WidgetSettings.MaxStarGalaxies, 1d,
+                value => Mutate(s => s.StarGalaxies = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                SkyBlackHolesSlider, SkyBlackHolesText,
+                WidgetSettings.MinStarBlackHoles, WidgetSettings.MaxStarBlackHoles, 1d,
+                value => Mutate(s => s.StarBlackHoles = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                SkyPulsarsSlider, SkyPulsarsText,
+                WidgetSettings.MinStarPulsars, WidgetSettings.MaxStarPulsars, 1d,
+                value => Mutate(s => s.StarPulsars = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                SkyAsteroidsSlider, SkyAsteroidsText,
+                WidgetSettings.MinStarAsteroids, WidgetSettings.MaxStarAsteroids, 1d,
+                value => Mutate(s => s.StarAsteroids = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                SkySupernovasSlider, SkySupernovasText,
+                WidgetSettings.MinStarSupernovaRate, WidgetSettings.MaxStarSupernovaRate, 1d,
+                value => Mutate(s => s.StarSupernovaRate = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}/10m");
+
+            ConfigureAppearanceSlider(
+                SkyCometsSlider, SkyCometsText,
+                WidgetSettings.MinStarCometRate, WidgetSettings.MaxStarCometRate, 1d,
+                value => Mutate(s => s.StarCometRate = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}/10m");
+
+            ConfigureAppearanceSlider(
+                SkySatellitesSlider, SkySatellitesText,
+                WidgetSettings.MinStarSatelliteRate, WidgetSettings.MaxStarSatelliteRate, 1d,
+                value => Mutate(s => s.StarSatelliteRate = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}/10m");
+
+            ConfigureAppearanceSlider(
+                SkyUfosSlider, SkyUfosText,
+                WidgetSettings.MinStarUfoRate, WidgetSettings.MaxStarUfoRate, 1d,
+                value => Mutate(s => s.StarUfoRate = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}/10m");
+
+            ConfigureAppearanceSlider(
+                SkyDensitySlider, SkyDensityText,
+                WidgetSettings.MinStarDensity, WidgetSettings.MaxStarDensity, 1d,
+                value => Mutate(s => s.StarDensity = (int)Math.Round(value)),
+                value => $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                SkyReactivitySlider, SkyReactivityText,
+                WidgetSettings.MinStarReactivity, WidgetSettings.MaxStarReactivity, 5d,
+                value => Mutate(s => s.StarReactivity = (int)Math.Round(value)),
+                value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                SkyBrightnessSlider, SkyBrightnessText,
+                WidgetSettings.MinStarBrightness, WidgetSettings.MaxStarBrightness, 5d,
+                value => Mutate(s => s.StarBrightness = (int)Math.Round(value)),
+                value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                WidgetBgOpacitySlider, WidgetBgOpacityText,
+                WidgetSettings.MinBackgroundOpacity, WidgetSettings.MaxBackgroundOpacity, 5d,
+                value => Mutate(s => s.BackgroundOpacity = (int)Math.Round(value)),
+                value => $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                WidgetBgReachSlider, WidgetBgReachText,
+                WidgetSettings.MinBackgroundReach, WidgetSettings.MaxBackgroundReach, 5d,
+                value => Mutate(s => s.BackgroundReach = (int)Math.Round(value)),
                 value => $"{value:F0}%");
 
             ConfigureAppearanceSlider(
@@ -607,6 +708,42 @@ internal partial class SettingsWindow : Window
             CoverGlowToggle.IsChecked = current.CoverGlow;
             SetSlider(GlowSizeSlider, current.GlowSize);
             SetSlider(GlowStrengthSlider, current.GlowStrength);
+            GlowBeatToggle.IsChecked = current.GlowBeatPulse;
+            SkyToggle.IsChecked = current.StarfieldEnabled;
+            SkyRows.Visibility = current.StarfieldEnabled ? Visibility.Visible : Visibility.Collapsed;
+            SetSlider(SkyDensitySlider, current.StarDensity);
+            SetSlider(SkyReactivitySlider, current.StarReactivity);
+            SetSlider(SkyBrightnessSlider, current.StarBrightness);
+            SkyConstellationsToggle.IsChecked = current.StarConstellations;
+            SkyMeteorsToggle.IsChecked = current.StarShootingStars;
+            SkyNebulaToggle.IsChecked = current.StarNebula;
+            SkyTintToggle.IsChecked = current.StarArtTint;
+            SkySpaceToggle.IsChecked = current.StarSpaceObjects;
+            SkySpaceRows.Visibility = current.StarSpaceObjects ? Visibility.Visible : Visibility.Collapsed;
+            SetSlider(SkyGalaxiesSlider, current.StarGalaxies);
+            SetSlider(SkyBlackHolesSlider, current.StarBlackHoles);
+            SetSlider(SkyPulsarsSlider, current.StarPulsars);
+            SetSlider(SkyAsteroidsSlider, current.StarAsteroids);
+            SetSlider(SkySupernovasSlider, current.StarSupernovaRate);
+            SetSlider(SkyCometsSlider, current.StarCometRate);
+            SetSlider(SkySatellitesSlider, current.StarSatelliteRate);
+            SetSlider(SkyUfosSlider, current.StarUfoRate);
+            CoverBounceToggle.IsChecked = current.CoverBeatBounce;
+            SongChangeToggle.IsChecked = current.SongChangeAnimation;
+            PeaksToggle.IsChecked = current.VisualizerPeaks;
+            PreviewBars.ShowPeaks = current.VisualizerPeaks;
+
+            switch (current.Background)
+            {
+                case WidgetBackground.ArtGradient: WidgetBgColorOption.IsChecked = true; break;
+                case WidgetBackground.BlurredCover: WidgetBgCoverOption.IsChecked = true; break;
+                default: WidgetBgNoneOption.IsChecked = true; break;
+            }
+            SetSlider(WidgetBgOpacitySlider, current.BackgroundOpacity);
+            SetSlider(WidgetBgReachSlider, current.BackgroundReach);
+            WidgetBgRows.Visibility = current.Background == WidgetBackground.None
+                ? Visibility.Collapsed
+                : Visibility.Visible;
 
             switch (current.LyricsFadeStyle)
             {
@@ -786,6 +923,14 @@ internal partial class SettingsWindow : Window
             : Visibility.Collapsed;
 
         Mutate(s => s.VisualizerPlacement = placement);
+    }
+
+    private void OnBackgroundChosen(WidgetBackground background)
+    {
+        Mutate(s => s.Background = background);
+        WidgetBgRows.Visibility = background == WidgetBackground.None
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     private void OnGrowthChosen(VisualizerGrowth growth)

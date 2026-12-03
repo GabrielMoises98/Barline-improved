@@ -101,6 +101,19 @@ internal enum VisualizerGrowth
     Down,
 }
 
+/// <summary>What is drawn behind the widget, over the taskbar.</summary>
+internal enum WidgetBackground
+{
+    /// <summary>Nothing: the taskbar shows through.</summary>
+    None,
+
+    /// <summary>A wash of the cover's color, fading out to the right.</summary>
+    ArtGradient,
+
+    /// <summary>The cover itself, heavily blurred, fading out to the right.</summary>
+    BlurredCover,
+}
+
 /// <summary>
 /// User settings, persisted as JSON. A plain mutable model: it is the shape of the
 /// file, and later the backing object for the settings window.
@@ -289,6 +302,117 @@ internal sealed class WidgetSettings
     public int GlowStrength { get; set; } = 65;
 
     public const int DefaultGlowStrength = 40;
+
+    /// <summary>The title and cover glows swell with the bass.</summary>
+    public bool GlowBeatPulse { get; set; } = true;
+
+    /// <summary>The cover gives a small bounce on each beat.</summary>
+    public bool CoverBeatBounce { get; set; } = false;
+
+    /// <summary>The cover and title animate in when the song changes.</summary>
+    public bool SongChangeAnimation { get; set; } = true;
+
+    /// <summary>A small marker holds at each bar's peak and falls back slowly.</summary>
+    public bool VisualizerPeaks { get; set; } = false;
+
+    /// <summary>What is drawn behind the widget.</summary>
+    public WidgetBackground Background { get; set; } = WidgetBackground.None;
+
+    /// <summary>How strong the background is, as a percentage.</summary>
+    public int BackgroundOpacity { get; set; } = 50;
+
+    public const int MinBackgroundOpacity = 5;
+    public const int MaxBackgroundOpacity = 100;
+
+    /// <summary>How wide the background reaches before fading out, as a percentage of the widget.</summary>
+    public int BackgroundReach { get; set; } = 75;
+
+    public const int MinBackgroundReach = 20;
+    public const int MaxBackgroundReach = 100;
+
+    /// <summary>A night sky of stars across the whole taskbar, reacting to the music.</summary>
+    public bool StarfieldEnabled { get; set; } = true;
+
+    /// <summary>Stars per 100 logical pixels of taskbar.</summary>
+    public int StarDensity { get; set; } = 5;
+
+    public const int MinStarDensity = 1;
+    public const int MaxStarDensity = 15;
+
+    /// <summary>How much the stars react to the music, as a percentage.</summary>
+    public int StarReactivity { get; set; } = 70;
+
+    public const int MinStarReactivity = 0;
+    public const int MaxStarReactivity = 100;
+
+    /// <summary>How bright the sky is overall, as a percentage.</summary>
+    public int StarBrightness { get; set; } = 80;
+
+    public const int MinStarBrightness = 10;
+    public const int MaxStarBrightness = 100;
+
+    /// <summary>Constellations that trace themselves in, glow with the beat, and drift away.</summary>
+    public bool StarConstellations { get; set; } = true;
+
+    /// <summary>Shooting stars, more often on strong beats.</summary>
+    public bool StarShootingStars { get; set; } = true;
+
+    /// <summary>Faint nebula clouds in the cover's color that breathe with the bass.</summary>
+    public bool StarNebula { get; set; } = true;
+
+    /// <summary>Tint the stars with the cover's color.</summary>
+    public bool StarArtTint { get; set; } = true;
+
+    /// <summary>A galaxy, a black hole, a pulsar, supernovas, asteroids, comets, satellites and the odd UFO.</summary>
+    public bool StarSpaceObjects { get; set; } = true;
+
+    /// <summary>Spiral galaxies in the sky.</summary>
+    public int StarGalaxies { get; set; } = 3;
+
+    public const int MinStarGalaxies = 0;
+    public const int MaxStarGalaxies = 3;
+
+    /// <summary>Black holes in the sky.</summary>
+    public int StarBlackHoles { get; set; } = 1;
+
+    public const int MinStarBlackHoles = 0;
+    public const int MaxStarBlackHoles = 3;
+
+    /// <summary>Pulsars in the sky.</summary>
+    public int StarPulsars { get; set; } = 4;
+
+    public const int MinStarPulsars = 0;
+    public const int MaxStarPulsars = 4;
+
+    /// <summary>Asteroids drifting across the sky.</summary>
+    public int StarAsteroids { get; set; } = 4;
+
+    public const int MinStarAsteroids = 0;
+    public const int MaxStarAsteroids = 15;
+
+    /// <summary>Supernovas per 10 minutes.</summary>
+    public int StarSupernovaRate { get; set; } = 9;
+
+    public const int MinStarSupernovaRate = 0;
+    public const int MaxStarSupernovaRate = 30;
+
+    /// <summary>Comets per 10 minutes.</summary>
+    public int StarCometRate { get; set; } = 10;
+
+    public const int MinStarCometRate = 0;
+    public const int MaxStarCometRate = 30;
+
+    /// <summary>Satellites per 10 minutes.</summary>
+    public int StarSatelliteRate { get; set; } = 10;
+
+    public const int MinStarSatelliteRate = 0;
+    public const int MaxStarSatelliteRate = 30;
+
+    /// <summary>UFOs per 10 minutes.</summary>
+    public int StarUfoRate { get; set; } = 3;
+
+    public const int MinStarUfoRate = 0;
+    public const int MaxStarUfoRate = 15;
     public const int MinGlowStrength = 5;
     public const int MaxGlowStrength = 100;
 
@@ -323,7 +447,7 @@ internal sealed class WidgetSettings
     public const int MaxVisualizerHeight = 40;
 
     /// <summary>How opaque the bars are, as a percentage.</summary>
-    public int VisualizerOpacity { get; set; } = 10;
+    public int VisualizerOpacity { get; set; } = 15;
 
     public const int MinVisualizerOpacity = 10;
     public const int MaxVisualizerOpacity = 100;
@@ -472,6 +596,20 @@ internal sealed class WidgetSettings
         VisualizerOpacity = Math.Clamp(VisualizerOpacity, MinVisualizerOpacity, MaxVisualizerOpacity);
         GlowSize = Math.Clamp(GlowSize, MinGlowSize, MaxGlowSize);
         GlowStrength = Math.Clamp(GlowStrength, MinGlowStrength, MaxGlowStrength);
+        BackgroundOpacity = Math.Clamp(BackgroundOpacity, MinBackgroundOpacity, MaxBackgroundOpacity);
+        BackgroundReach = Math.Clamp(BackgroundReach, MinBackgroundReach, MaxBackgroundReach);
+        if (!Enum.IsDefined(Background)) Background = WidgetBackground.None;
+        StarDensity = Math.Clamp(StarDensity, MinStarDensity, MaxStarDensity);
+        StarReactivity = Math.Clamp(StarReactivity, MinStarReactivity, MaxStarReactivity);
+        StarBrightness = Math.Clamp(StarBrightness, MinStarBrightness, MaxStarBrightness);
+        StarGalaxies = Math.Clamp(StarGalaxies, MinStarGalaxies, MaxStarGalaxies);
+        StarBlackHoles = Math.Clamp(StarBlackHoles, MinStarBlackHoles, MaxStarBlackHoles);
+        StarPulsars = Math.Clamp(StarPulsars, MinStarPulsars, MaxStarPulsars);
+        StarAsteroids = Math.Clamp(StarAsteroids, MinStarAsteroids, MaxStarAsteroids);
+        StarSupernovaRate = Math.Clamp(StarSupernovaRate, MinStarSupernovaRate, MaxStarSupernovaRate);
+        StarCometRate = Math.Clamp(StarCometRate, MinStarCometRate, MaxStarCometRate);
+        StarSatelliteRate = Math.Clamp(StarSatelliteRate, MinStarSatelliteRate, MaxStarSatelliteRate);
+        StarUfoRate = Math.Clamp(StarUfoRate, MinStarUfoRate, MaxStarUfoRate);
         VisualizerContrast = Math.Clamp(VisualizerContrast, MinVisualizerContrast, MaxVisualizerContrast);
         VisualizerCornerRadius = Math.Clamp(VisualizerCornerRadius, MinVisualizerCornerRadius, MaxVisualizerCornerRadius);
         if (!Enum.IsDefined(VisualizerGrowth)) VisualizerGrowth = VisualizerGrowth.Center;

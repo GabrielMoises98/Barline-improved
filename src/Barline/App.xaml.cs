@@ -187,6 +187,11 @@ public partial class App : Application
         panel.Show();
         window.AttachPanel(panel);
 
+        // The night sky across every monitor's taskbar, under the widget on the one it
+        // is on. The widget itself stays on the display chosen in settings.
+        var skies = new SkyManager(taskbar => new StarfieldWindow(taskbar, tracker, media, analyzer, settings, window));
+        skies.Start();
+
         tracker.Start();
 
         // Left running for the app's lifetime: WASAPI raises no callbacks during

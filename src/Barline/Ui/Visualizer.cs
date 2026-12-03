@@ -43,6 +43,22 @@ internal sealed class Visualizer : FrameworkElement
     private double[] _current = new double[DefaultBarCount];
     private double[] _target = new double[DefaultBarCount];
 
+    // Peak caps: where each bar's marker sits, and how long it has left to hold
+    // there before it starts to fall.
+    private double[] _peak = new double[DefaultBarCount];
+    private double[] _peakHold = new double[DefaultBarCount];
+    private double[] _peakSpeed = new double[DefaultBarCount];
+
+    /// <summary>How long a peak marker waits at the top before it falls.</summary>
+    private const double PeakHoldSeconds = 0.35d;
+
+    /// <summary>How fast a falling marker speeds up, in bar heights per second squared.</summary>
+    private const double PeakGravity = 2.2d;
+
+    /// <summary>Thickness of a peak marker, and its distance from the bar it caps.</summary>
+    private const double PeakThickness = 2d;
+    private const double PeakGap = 2d;
+
     // Deliberately irrational-ish ratios so the decorative loop never lines up
     // into an obvious repeating pattern. The first four are the shipped values, so
     // the default count animates exactly as it always has.
@@ -105,6 +121,9 @@ internal sealed class Visualizer : FrameworkElement
             _barCount = value;
             _current = Resize(_current, value);
             _target = Resize(_target, value);
+            _peak = Resize(_peak, value);
+            _peakHold = Resize(_peakHold, value);
+            _peakSpeed = Resize(_peakSpeed, value);
 
             Width = RowWidth(value, _barWidth, _barGap);
             InvalidateVisual();
@@ -162,6 +181,43 @@ internal sealed class Visualizer : FrameworkElement
     }
 
     /// <summary>
+    /// Draws the marker above a bar's recent peak, on whichever end of the bar moves.
+    /// Hidden while it sits on the bar, so a bar at rest is not doubled.
+    /// </summary>
+    private void DrawPeak(DrawingContext dc, Brush brush, int i, double x, double barWidth, double rest)
+    {
+        // Room for the marker comes out of the bar's travel, so a bar at full height
+        // and its cap still fit in the element.
+        double reach = _maxBarHeight - PeakGap - PeakThickness;
+        if (reach <= rest) return;
+
+        double peakHeight = rest + _peak[i] * (reach - rest);
+        double barHeight = rest + _current[i] * (_maxBarHeight - rest);
+        if (peakHeight + PeakGap <= barHeight + 0.5d) return;
+
+        double thickness = PeakThickness;
+        double radius = Math.Min(thickness / 2d, barWidth / 2d * _cornerRoundness);
+        double centerY = ActualHeight / 2d;
+
+        void Cap(double top) =>
+            dc.DrawRoundedRectangle(brush, null, new Rect(x, top, barWidth, thickness), radius, radius);
+
+        switch (_growth)
+        {
+            case VisualizerGrowth.Up:
+                Cap(ActualHeight - peakHeight - PeakGap - thickness);
+                break;
+            case VisualizerGrowth.Down:
+                Cap(peakHeight + PeakGap);
+                break;
+            default:
+                Cap(centerY - peakHeight / 2d - PeakGap - thickness);
+                Cap(centerY + peakHeight / 2d + PeakGap);
+                break;
+        }
+    }
+
+    /// <summary>
     /// Draws one bar. Growing from the middle, both ends are rounded. Growing up or down,
     /// the end it grows from is left square, so a bar sitting on an edge meets it flush
     /// instead of looking clipped.
@@ -208,6 +264,23 @@ internal sealed class Visualizer : FrameworkElement
 
         geometry.Freeze();
         dc.DrawGeometry(brush, null, geometry);
+    }
+
+    private bool _showPeaks;
+
+    /// <summary>
+    /// Whether each bar has a small marker at its recent peak, which holds for a moment
+    /// and then falls back under gravity, the way hardware spectrum meters do.
+    /// </summary>
+    public bool ShowPeaks
+    {
+        get => _showPeaks;
+        set
+        {
+            if (_showPeaks == value) return;
+            _showPeaks = value;
+            InvalidateVisual();
+        }
     }
 
     private VisualizerGrowth _growth = VisualizerGrowth.Center;
@@ -392,6 +465,27 @@ internal sealed class Visualizer : FrameworkElement
 
             if (Math.Abs(_current[i] - target) > 0.002d)
                 settled = false;
+
+            // The marker is pushed up by the bar, waits, then falls faster and faster
+            // until it lands back on the bar.
+            if (_current[i] >= _peak[i])
+            {
+                _peak[i] = _current[i];
+                _peakHold[i] = PeakHoldSeconds;
+                _peakSpeed[i] = 0d;
+            }
+            else if (_peakHold[i] > 0d)
+            {
+                _peakHold[i] -= dt;
+            }
+            else
+            {
+                _peakSpeed[i] += PeakGravity * dt;
+                _peak[i] = Math.Max(_current[i], _peak[i] - _peakSpeed[i] * dt);
+            }
+
+            if (_showPeaks && _peak[i] - _current[i] > 0.002d)
+                settled = false;
         }
         return settled;
     }
@@ -434,6 +528,8 @@ internal sealed class Visualizer : FrameworkElement
             };
 
             DrawBar(dc, brush, new Rect(x, top, barWidth, height), Math.Min(radius, height / 2d));
+
+            if (_showPeaks) DrawPeak(dc, brush, i, x, barWidth, rest);
         }
     }
 }

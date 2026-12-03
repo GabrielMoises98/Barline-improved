@@ -129,6 +129,30 @@
          explicitly rendered element is used rather than Window.Background, which is
          not reliably composited into the layered surface's alpha. -->
     <Grid>
+        <!-- What is drawn behind the widget: a wash of the cover's color, or the cover
+             itself blurred, fading out away from the screen edge. Cached as a bitmap so
+             the float animations in front of it never make it re-blur. The cover layers
+             overhang the window so the blur has no soft edge of its own to show. -->
+        <Grid x:Name="Backdrop"
+              IsHitTestVisible="False"
+              ClipToBounds="True"
+              Opacity="0">
+            <Grid.CacheMode>
+                <BitmapCache RenderAtScale="1" />
+            </Grid.CacheMode>
+            <Border x:Name="BackdropFill" />
+            <Rectangle x:Name="BackdropCover" Margin="-40">
+                <Rectangle.Effect>
+                    <BlurEffect Radius="36" KernelType="Gaussian" RenderingBias="Performance" />
+                </Rectangle.Effect>
+            </Rectangle>
+            <Rectangle x:Name="BackdropCoverOld" Margin="-40" Opacity="0">
+                <Rectangle.Effect>
+                    <BlurEffect Radius="36" KernelType="Gaussian" RenderingBias="Performance" />
+                </Rectangle.Effect>
+            </Rectangle>
+        </Grid>
+
         <Border x:Name="HitLayer" Background="#01000000" />
 
     <Grid x:Name="Root" Margin="8,0,12,0">
@@ -223,7 +247,7 @@
             </Grid>
             <!-- Title and artist stacked on their own, so a lyric wrapped onto
                  several lines can be taller than them without moving them. -->
-            <StackPanel VerticalAlignment="Center">
+            <StackPanel x:Name="TitleStack" VerticalAlignment="Center">
             <TextBlock x:Name="TitleText"
                        FontSize="12"
                        FontWeight="SemiBold"

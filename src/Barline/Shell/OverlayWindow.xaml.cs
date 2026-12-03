@@ -171,6 +171,9 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
     public event EventHandler? AlbumArtChanged;
 
+    /// <summary>The widget's window handle, once it has one; the sky keeps itself under it.</summary>
+    internal IntPtr WidgetHandle => _hwnd;
+
     public OverlayWindow(
         TaskbarTracker tracker,
         MediaSessionService media,
@@ -232,6 +235,12 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         // Assigned once. The resolver animates this brush's color in place, so the
         // visualizer never sees its color change and needs no notification.
         Bars.BarBrush = _barColor.Brush;
+
+        // The cover's own transforms, inside the host the float moves: one for the pop
+        // when the song changes, one for the bounce on the beat.
+        ArtLayer.RenderTransformOrigin = new Point(0.5d, 0.5d);
+        ArtLayer.RenderTransform = new TransformGroup { Children = { _coverPop, _coverBounce } };
+        TitleStack.RenderTransform = _titleRise;
 
         ApplyVisualizerPlacement();
         ApplyBarCount();
@@ -699,7 +708,12 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         // window re-extract its palette several times a second.
         bool artChanged = !ReferenceEquals(_track?.AlbumArt, track?.AlbumArt);
 
+        bool songChanged = _track is not null && track is not null &&
+            (_track.Title != track.Title || _track.Artist != track.Artist);
+
         _track = track;
+
+        if (songChanged && _settings.Current.SongChangeAnimation) AnimateSongChange();
 
         bool hasArt = track?.AlbumArt is not null;
         ArtBrush.ImageSource = track?.AlbumArt;
@@ -739,9 +753,12 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         // an empty shell, and it gives the taskbar its space back.
         Apply(_tracker.Current);
 
+        UpdateGlowPulse();
+
         if (artChanged)
         {
             UpdateLyricArtColor();
+            ApplyBackground();
             AlbumArtChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -1206,10 +1223,8 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
         if (_settings.Current.ControlsArtColor && LyricsTypography.ArtColor is { } color)
         {
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-
-            foreach (var button in buttons) button.Foreground = brush;
+            BlendTo(_controlBrush, SolidColorBrush.ColorProperty, color);
+            foreach (var button in buttons) button.Foreground = _controlBrush;
         }
         else
         {
@@ -1234,27 +1249,154 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         var settings = _settings.Current;
         var color = LyricsTypography.ArtColor ?? Colors.White;
 
-        Effect? Glow(bool on, double opacity) => on
-            ? new DropShadowEffect
-            {
-                ShadowDepth = 0d,
-                BlurRadius = settings.GlowSize,
-                Color = color,
-                Opacity = opacity,
-                RenderingBias = RenderingBias.Quality,
-            }
-            : null;
-
-        double strength = settings.GlowStrength / 100d;
+        _glowStrength = settings.GlowStrength / 100d;
+        _glowSize = settings.GlowSize;
 
         // The cover is a solid square, so the same shadow is far denser around it than
         // around thin letters; it gets a little over half the text's share to read alike.
-        TitleText.Effect = Glow(settings.TitleGlow, strength);
-        ArtistText.Effect = Glow(settings.TitleGlow, strength * 0.8d);
-        ArtHost.Effect = Glow(settings.CoverGlow, strength * 0.6d);
+        // The effects are kept rather than rebuilt, so a new cover's color blends in.
+        TitleText.Effect = settings.TitleGlow ? Glow(ref _titleGlow, color, _glowStrength) : null;
+        ArtistText.Effect = settings.TitleGlow ? Glow(ref _artistGlow, color, _glowStrength * 0.8d) : null;
+        ArtHost.Effect = settings.CoverGlow ? Glow(ref _coverGlow, color, _glowStrength * 0.6d) : null;
 
         ApplyControlColors();
+        ApplyBackground();
+        UpdateGlowPulse();
     }
+
+    private DropShadowEffect? _titleGlow;
+    private DropShadowEffect? _artistGlow;
+    private DropShadowEffect? _coverGlow;
+    private double _glowStrength;
+    private double _glowSize;
+    private readonly SolidColorBrush _controlBrush = new(Colors.White);
+
+    /// <summary>How long a new cover's color takes to blend in across the widget.</summary>
+    private static readonly Duration ColorBlend = TimeSpan.FromMilliseconds(800);
+
+    private DropShadowEffect Glow(ref DropShadowEffect? effect, Color color, double opacity)
+    {
+        effect ??= new DropShadowEffect
+        {
+            ShadowDepth = 0d,
+            Color = color,
+            RenderingBias = RenderingBias.Quality,
+        };
+
+        effect.BlurRadius = _glowSize;
+        effect.Opacity = opacity;
+        BlendTo(effect, DropShadowEffect.ColorProperty, color);
+        return effect;
+    }
+
+    /// <summary>
+    /// Eases a color property to a new color, from wherever it is now, so a new cover
+    /// washes over the old one instead of snapping.
+    /// </summary>
+    private static void BlendTo(Animatable target, DependencyProperty property, Color to)
+    {
+        if (target.GetValue(property) is Color now && now == to && !target.HasAnimatedProperties) return;
+
+        target.BeginAnimation(property, new ColorAnimation(to, ColorBlend)
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+        });
+    }
+
+    // ---- Background --------------------------------------------------------
+
+    private readonly SolidColorBrush _backdropBrush = new(Colors.Transparent);
+    private ImageSource? _backdropArt;
+
+    /// <summary>True when the widget sits at the right-hand end of its taskbar.</summary>
+    private bool _atRightEnd;
+
+    /// <summary>
+    /// Paints what the settings ask for behind the widget: the cover's color, or the
+    /// cover itself blurred, faded out toward the middle of the taskbar.
+    /// </summary>
+    private void ApplyBackground()
+    {
+        var settings = _settings.Current;
+        var mode = settings.Background;
+
+        if (mode == WidgetBackground.None || _track is null)
+        {
+            Fade(Backdrop, 0d);
+            return;
+        }
+
+        // The fade runs away from the screen edge the widget is pinned to.
+        double reach = settings.BackgroundReach / 100d;
+        var mask = new LinearGradientBrush
+        {
+            StartPoint = new Point(_atRightEnd ? 1d : 0d, 0d),
+            EndPoint = new Point(_atRightEnd ? 0d : 1d, 0d),
+        };
+        mask.GradientStops.Add(new GradientStop(Colors.Black, 0d));
+        mask.GradientStops.Add(new GradientStop(Colors.Black, reach * 0.35d));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0x80, 0, 0, 0), reach * 0.7d));
+        mask.GradientStops.Add(new GradientStop(Colors.Transparent, reach));
+        mask.Freeze();
+        Backdrop.OpacityMask = mask;
+
+        bool gradient = mode == WidgetBackground.ArtGradient || _track.AlbumArt is null;
+
+        BackdropFill.Background = _backdropBrush;
+        BackdropFill.Visibility = gradient ? Visibility.Visible : Visibility.Collapsed;
+        BackdropCover.Visibility = gradient ? Visibility.Collapsed : Visibility.Visible;
+        BackdropCoverOld.Visibility = BackdropCover.Visibility;
+
+        var seed = AlbumArtPalette.TryExtractSeed(_track.AlbumArt) ?? LyricsTypography.ArtColor ?? Colors.Gray;
+        BlendTo(_backdropBrush, SolidColorBrush.ColorProperty, seed);
+
+        if (!ReferenceEquals(_backdropArt, _track.AlbumArt))
+        {
+            // The old cover is laid over the new one and fades away, so they crossfade.
+            if (BackdropCover.Fill is { } previous && _backdropArt is not null)
+            {
+                BackdropCoverOld.Fill = previous;
+                BackdropCoverOld.BeginAnimation(OpacityProperty,
+                    new DoubleAnimation(1d, 0d, ColorBlend) { EasingFunction = new CubicEase() });
+            }
+
+            _backdropArt = _track.AlbumArt;
+            BackdropCover.Fill = _backdropArt is null
+                ? null
+                : new ImageBrush(_backdropArt) { Stretch = Stretch.UniformToFill };
+        }
+
+        Fade(Backdrop, settings.BackgroundOpacity / 100d);
+    }
+
+    // ---- Song change -------------------------------------------------------
+
+    /// <summary>
+    /// Brings the new song in: the cover pops up from a little smaller, and the text
+    /// rises into place as it fades in.
+    /// </summary>
+    private void AnimateSongChange()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5d };
+        var duration = TimeSpan.FromMilliseconds(520);
+
+        _coverPop.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(0.6d, 1d, duration) { EasingFunction = pop });
+        _coverPop.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(0.6d, 1d, duration) { EasingFunction = pop });
+        ArtLayer.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0d, 1d, TimeSpan.FromMilliseconds(300)) { EasingFunction = ease });
+
+        _titleRise.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(10d, 0d, duration) { EasingFunction = ease });
+        TextArea.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0d, 1d, TimeSpan.FromMilliseconds(420)) { EasingFunction = ease });
+    }
+
+    private readonly ScaleTransform _coverPop = new();
+    private readonly ScaleTransform _coverBounce = new();
+    private readonly TranslateTransform _titleRise = new();
 
     // ---- Floating ----------------------------------------------------------
 
@@ -1376,11 +1518,28 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
     {
         var style = _settings.Current.LyricsStyle;
 
-        bool wanted =
+        var settings = _settings.Current;
+        bool playing = _track?.IsPlaying == true;
+
+        bool lyricPulse =
             style.EffectPulse &&
             style.Effect == LyricsEffect.Glow &&
-            _settings.Current.LyricsEnabled &&
-            _track?.IsPlaying == true;
+            settings.LyricsEnabled &&
+            playing;
+
+        bool beat = playing &&
+            ((settings.GlowBeatPulse && (settings.TitleGlow || settings.CoverGlow)) ||
+             settings.CoverBeatBounce);
+
+        // Turning one of them off while the loop keeps running for the other puts
+        // what it was driving back at rest.
+        if (_lyricPulse && !lyricPulse) LyricsTypography.Pulse(LyricsHalo, style, null);
+        if (_lyricPulse && !lyricPulse) _panel?.ApplyGlowPulse(null);
+        if (_beatPulse && !beat) ApplyBeat(0d);
+        _lyricPulse = lyricPulse;
+        _beatPulse = beat;
+
+        bool wanted = lyricPulse || beat;
 
         if (wanted == _pulsing) return;
         _pulsing = wanted;
@@ -1394,7 +1553,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         {
             CompositionTarget.Rendering -= OnPulseRendering;
             _pulse = 0d;
-            ApplyPulse(null);
+            _beat = 0d;
         }
     }
 
@@ -1425,13 +1584,57 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         double tau = target > _pulse ? 0.04d : 0.25d;
         _pulse += (target - _pulse) * (1d - Math.Exp(-dt / tau));
 
-        ApplyPulse(_pulse);
+        if (_lyricPulse)
+        {
+            LyricsTypography.Pulse(LyricsHalo, _settings.Current.LyricsStyle, _pulse);
+            _panel?.ApplyGlowPulse(_pulse);
+        }
+
+        if (_beatPulse)
+        {
+            // The bands are levelled against the loudest one, so the bass sits near the
+            // top most of the time. A beat is the bass jumping above its own recent
+            // average, not the bass being loud.
+            double bass = 0d;
+            int count = Math.Max(1, Math.Min(_pulseLevels.Length, Math.Max(2, _pulseLevels.Length / 4)));
+            for (int i = 0; i < count && i < _pulseLevels.Length; i++) bass += _pulseLevels[i];
+            bass /= count;
+
+            _bassAverage += (bass - _bassAverage) * (1d - Math.Exp(-dt / 0.45d));
+            double hit = Math.Clamp((bass - _bassAverage) * 5d, 0d, 1d);
+
+            double beatTau = hit > _beat ? 0.025d : 0.2d;
+            _beat += (hit - _beat) * (1d - Math.Exp(-dt / beatTau));
+
+            ApplyBeat(_beat);
+        }
     }
 
-    private void ApplyPulse(double? level)
+    private bool _lyricPulse;
+    private bool _beatPulse;
+    private double _beat;
+    private double _bassAverage;
+
+    /// <summary>Swells the title and cover glows and bounces the cover with the beat.</summary>
+    private void ApplyBeat(double level)
     {
-        LyricsTypography.Pulse(LyricsHalo, _settings.Current.LyricsStyle, level);
-        _panel?.ApplyGlowPulse(level);
+        var settings = _settings.Current;
+        double glow = settings.GlowBeatPulse ? level : 0d;
+
+        void Swell(DropShadowEffect? effect, double share)
+        {
+            if (effect is null) return;
+            effect.Opacity = Math.Min(1d, _glowStrength * share * (1d + glow * 0.9d));
+            effect.BlurRadius = _glowSize * (1d + glow * 0.6d);
+        }
+
+        Swell(_titleGlow, 1d);
+        Swell(_artistGlow, 0.8d);
+        Swell(_coverGlow, 0.6d);
+
+        double bounce = settings.CoverBeatBounce ? 1d + level * 0.08d : 1d;
+        _coverBounce.ScaleX = bounce;
+        _coverBounce.ScaleY = bounce;
     }
 
     /// <summary>The playback position lyrics follow: the player's, shifted by the offset setting.</summary>
@@ -1786,6 +1989,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         ApplyVisualizerPlacement();
         Bars.MaxBarHeight = _settings.Current.VisualizerHeight;
         Bars.CornerRoundness = _settings.Current.VisualizerCornerRadius / 100d;
+        Bars.ShowPeaks = _settings.Current.VisualizerPeaks;
 
         // Eased rather than set, so dragging the slider fades rather than flickers.
         if (!_hovered) Fade(Bars, BarsOpacity);
@@ -1868,6 +2072,13 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         // Which end of the taskbar is free is the state's business, not the widget's.
         int x = state.WidgetLeft(width) + (int)Math.Round(LeftInsetLogical * scale);
         int y = state.Rect.Top;
+
+        bool atRightEnd = x + (width / 2) > state.Rect.Left + (state.Rect.Width / 2);
+        if (atRightEnd != _atRightEnd)
+        {
+            _atRightEnd = atRightEnd;
+            ApplyBackground();
+        }
 
         // Only a move along a taskbar that has not otherwise changed is worth animating,
         // which is exactly the two things that move the widget while somebody is looking
