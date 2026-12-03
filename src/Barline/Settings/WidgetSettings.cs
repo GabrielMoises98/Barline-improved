@@ -319,6 +319,12 @@ internal sealed class WidgetSettings
     /// <summary>The title and cover glows swell with the bass.</summary>
     public bool GlowBeatPulse { get; set; } = true;
 
+    /// <summary>
+    /// A copy run from a folder installs a new GitHub release on its own and restarts
+    /// into it. Off, it only says one is out.
+    /// </summary>
+    public bool AutoInstallUpdates { get; set; } = true;
+
     /// <summary>The cover gives a small bounce on each beat.</summary>
     public bool CoverBeatBounce { get; set; } = false;
 

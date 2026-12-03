@@ -3147,6 +3147,39 @@
                 </Grid>
             </Border>
 
+            <!-- Only for a copy run from a folder: a Store install is updated by the
+                 Store, through the card at the top. -->
+            <Border x:Name="GitHubUpdatesCard"
+                    Style="{StaticResource Card}"
+                    Margin="0,8,0,0"
+                    Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                        <TextBlock Style="{StaticResource CardLabel}" Text="Install updates automatically" />
+                        <TextBlock Style="{StaticResource CardDescription}"
+                                   Text="Checks Barline-improved's releases on GitHub and restarts into a new version when one is out." />
+                        <TextBlock x:Name="UpdateCheckNote"
+                                   Style="{StaticResource CardDescription}"
+                                   Margin="0,4,0,0"
+                                   Visibility="Collapsed" />
+                    </StackPanel>
+                    <Button x:Name="CheckUpdatesButton"
+                            Grid.Column="1"
+                            Style="{StaticResource CardButton}"
+                            VerticalAlignment="Center"
+                            Margin="0,0,12,0"
+                            Content="Check now" />
+                    <CheckBox x:Name="AutoUpdateToggle" Grid.Column="2"
+                              VerticalAlignment="Center"
+                              Style="{StaticResource ToggleSwitch}" />
+                </Grid>
+            </Border>
+
             <!-- === About === -->
 
             <!--

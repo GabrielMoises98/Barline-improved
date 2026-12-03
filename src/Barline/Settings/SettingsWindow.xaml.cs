@@ -173,6 +173,8 @@ internal partial class SettingsWindow : Window
         TitleGlowToggle.Unchecked += (_, _) => Mutate(s => s.TitleGlow = false);
         CoverGlowToggle.Checked += (_, _) => Mutate(s => s.CoverGlow = true);
         CoverGlowToggle.Unchecked += (_, _) => Mutate(s => s.CoverGlow = false);
+        AutoUpdateToggle.Checked += (_, _) => Mutate(s => s.AutoInstallUpdates = true);
+        AutoUpdateToggle.Unchecked += (_, _) => Mutate(s => s.AutoInstallUpdates = false);
         GlowBeatToggle.Checked += (_, _) => Mutate(s => s.GlowBeatPulse = true);
         GlowBeatToggle.Unchecked += (_, _) => Mutate(s => s.GlowBeatPulse = false);
         CoverBounceToggle.Checked += (_, _) => Mutate(s => s.CoverBeatBounce = true);
@@ -735,6 +737,7 @@ internal partial class SettingsWindow : Window
             SetSlider(GlowSizeSlider, current.GlowSize);
             SetSlider(GlowStrengthSlider, current.GlowStrength);
             GlowBeatToggle.IsChecked = current.GlowBeatPulse;
+            AutoUpdateToggle.IsChecked = current.AutoInstallUpdates;
             SkyToggle.IsChecked = current.StarfieldEnabled;
             SkyRows.Visibility = current.StarfieldEnabled ? Visibility.Visible : Visibility.Collapsed;
             SetSlider(SkyDensitySlider, current.StarDensity);
@@ -1796,6 +1799,9 @@ internal partial class SettingsWindow : Window
     {
         UpdateButton.Click += async (_, _) => await UpdateAsync();
 
+        GitHubUpdatesCard.Visibility = _updates.FromGitHub ? Visibility.Visible : Visibility.Collapsed;
+        CheckUpdatesButton.Click += async (_, _) => await CheckForUpdatesAsync();
+
         _updates.Changed += OnUpdateAvailability;
         ShowUpdate();
 
@@ -1821,9 +1827,10 @@ internal partial class SettingsWindow : Window
 
         if (!_updates.Available) return;
 
-        // Not named: the Store does not say which version is on offer. See
-        // StoreUpdates.Available.
-        UpdateLabel.Text = "A new version of Barline is available";
+        // Named when GitHub says which; the Store does not. See StoreUpdates.Available.
+        UpdateLabel.Text = _updates.Version is { } version
+            ? $"Barline {version} is available"
+            : "A new version of Barline is available";
 
         // What happens next, in the words it will happen in. The Store closes the app
         // to replace the package it is running from, and UpdateRelaunch starts it
@@ -1839,7 +1846,7 @@ internal partial class SettingsWindow : Window
 
         // Windows asks for permission before it downloads anything, so the first thing
         // that happens is a dialog rather than a download.
-        Say(UpdateDescription, "Waiting for the Store…");
+        Say(UpdateDescription, _updates.FromGitHub ? "Downloading…" : "Waiting for the Store…");
 
         var outcome = await _updates.InstallAsync(
             new WindowInteropHelper(this).Handle,
@@ -1855,7 +1862,7 @@ internal partial class SettingsWindow : Window
             UpdateOutcome.Installed => "Installed. Starting the new version…",
             UpdateOutcome.NothingToDo => "Barline is already up to date.",
             UpdateOutcome.Canceled => "Nothing was installed.",
-            _ => "The Store could not install the update just now. Try again later.",
+            _ => _updates.LastError ?? "The Store could not install the update just now. Try again later.",
         });
 
         if (outcome == UpdateOutcome.NothingToDo) ShowUpdate();
@@ -1866,6 +1873,23 @@ internal partial class SettingsWindow : Window
         // carries the package identity across. See AppRestart.
         if (outcome == UpdateOutcome.Installed && !AppRestart.TryRestart())
             Say(UpdateDescription, "Installed. Restart Barline to use the new version.");
+    }
+
+    /// <summary>Asks GitHub now, rather than waiting for the next scheduled look.</summary>
+    private async Task CheckForUpdatesAsync()
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        Say(UpdateCheckNote, "Checking…");
+
+        await _updates.CheckAsync(new WindowInteropHelper(this).Handle);
+
+        Say(UpdateCheckNote, _updates.LastCheckFailed
+            ? "GitHub could not be reached. Try again later."
+            : _updates.Available
+            ? $"Barline {_updates.Version} is out. Install it from the card at the top."
+            : $"You have the latest version, {AppInfo.Version}.");
+
+        CheckUpdatesButton.IsEnabled = true;
     }
 
     /// <summary>

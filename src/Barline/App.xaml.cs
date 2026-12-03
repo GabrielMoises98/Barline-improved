@@ -91,6 +91,9 @@ public partial class App : Application
         // Only once this is known to be the instance that stays.
         UpdateRelaunch.Register();
 
+        // The files an update moved aside, now that the copy that had them open is gone.
+        if (!PackageContext.IsPackaged) GitHubUpdates.CleanUp();
+
         var settings = new SettingsStore();
 
         // Answered from disk alone, so startup never waits on the Store. The Store
@@ -182,7 +185,7 @@ public partial class App : Application
         // must be on the taskbar whether or not the Store ever answers.
         _ = AskTheStore(window, settings, license);
 
-        WatchForUpdates(window, updates);
+        WatchForUpdates(window, updates, settings);
 
         // The startup burst is the bulk of what the app ever occupies, and none of it
         // is read again. See WorkingSet.
@@ -343,7 +346,7 @@ public partial class App : Application
     /// handed a window, and the widget is the one window that is always there.
     /// </para>
     /// </remarks>
-    private void WatchForUpdates(OverlayWindow window, StoreUpdates updates)
+    private void WatchForUpdates(OverlayWindow window, StoreUpdates updates, SettingsStore settings)
     {
         var handle = new WindowInteropHelper(window).Handle;
 
@@ -360,8 +363,21 @@ public partial class App : Application
 
         _updateTimer.Tick += async (_, _) =>
         {
-            _updateTimer.Interval = TimeSpan.FromHours(24);
+            // GitHub releases come whenever a tag is pushed, so a folder copy looks a
+            // few times a day; the Store's daily pace is set by certification.
+            _updateTimer.Interval = updates.FromGitHub ? TimeSpan.FromHours(6) : TimeSpan.FromHours(24);
             await updates.CheckAsync(handle);
+
+            // A folder copy installs it on its own when allowed to: the restart takes a
+            // couple of seconds and the music never stops, since Barline only shows it.
+            if (updates.Available && updates.FromGitHub && settings.Current.AutoInstallUpdates
+                && !DevOverride.IsSet("BARLINE_UPDATE"))
+            {
+                var outcome = await updates.InstallAsync(handle);
+                DebugLog.Write($"updates: automatic install ended as {outcome}");
+
+                if (outcome == UpdateOutcome.Installed) AppRestart.TryRestart();
+            }
 
             // Asking the Store loads the whole Store stack into a process that will
             // not ask again for a day. See WorkingSet.

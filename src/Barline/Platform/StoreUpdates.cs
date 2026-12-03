@@ -87,6 +87,23 @@ internal sealed class StoreUpdates
     /// </remarks>
     public bool Available { get; private set; }
 
+    /// <summary>
+    /// Whether updates come from the fork's GitHub releases rather than the Store: a
+    /// copy run from a folder has no Store to ask. See <see cref="GitHubUpdates"/>.
+    /// </summary>
+    public bool FromGitHub => !PackageContext.IsPackaged;
+
+    /// <summary>The version on offer, when it is known. GitHub says; the Store does not.</summary>
+    public string? Version => _release?.Version;
+
+    /// <summary>Why the last GitHub install failed, in words to show; null otherwise.</summary>
+    public string? LastError { get; private set; }
+
+    /// <summary>Whether the last GitHub check could not get an answer.</summary>
+    public bool LastCheckFailed { get; private set; }
+
+    private GitHubRelease? _release;
+
     /// <summary>Raised when the answer changes, never when it is merely re-confirmed.</summary>
     public event EventHandler? Changed;
 
@@ -105,7 +122,23 @@ internal sealed class StoreUpdates
             return;
         }
 
-        if (!PackageContext.IsPackaged) return;
+        if (FromGitHub)
+        {
+            try
+            {
+                _release = await GitHubUpdates.CheckAsync();
+                LastCheckFailed = false;
+                Publish(_release is not null);
+            }
+            catch (Exception ex)
+            {
+                // Offline, or GitHub not answering: the same as an unreachable Store.
+                DebugLog.Write($"updates: could not ask GitHub: {ex.Message}");
+                LastCheckFailed = true;
+            }
+
+            return;
+        }
 
         try
         {
@@ -152,7 +185,7 @@ internal sealed class StoreUpdates
         // too, or the half of this the user actually watches could never be looked at.
         if (Override() is not null) return await PretendAsync(progress);
 
-        if (!PackageContext.IsPackaged) return UpdateOutcome.NothingToDo;
+        if (FromGitHub) return await InstallFromGitHubAsync(progress);
 
         try
         {
@@ -192,6 +225,32 @@ internal sealed class StoreUpdates
             DebugLog.Write($"updates: install failed: {ex.Message}");
             return UpdateOutcome.Failed;
         }
+    }
+
+    private async Task<UpdateOutcome> InstallFromGitHubAsync(IProgress<UpdateProgress>? progress)
+    {
+        LastError = null;
+
+        try
+        {
+            // Asked again: the check may have been hours ago, and a newer release since.
+            _release = await GitHubUpdates.CheckAsync();
+        }
+        catch (Exception ex)
+        {
+            DebugLog.Write($"updates: could not ask GitHub: {ex.Message}");
+            LastError = "GitHub could not be reached. Try again later.";
+            return UpdateOutcome.Failed;
+        }
+
+        if (_release is null)
+        {
+            Publish(false);
+            return UpdateOutcome.NothingToDo;
+        }
+
+        LastError = await GitHubUpdates.InstallAsync(_release, progress);
+        return LastError is null ? UpdateOutcome.Installed : UpdateOutcome.Failed;
     }
 
     /// <summary>Splits the Store's one figure into the two waits it covers.</summary>
