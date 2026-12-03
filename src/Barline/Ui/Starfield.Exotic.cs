@@ -196,7 +196,7 @@ internal sealed partial class Starfield
     }
 
     private void DrawBlackHole(DrawingContext dc, BlackHole h) =>
-        BlackHoleArt.Draw(dc, new Point(h.X, h.Y), h.Radius, h.Tilt, h.Orbit, _time, h.Peak * Reactivity, Brightness);
+        BlackHoleArt.Draw(dc, new Point(h.X, h.Y), h.Radius, h.Tilt, h.Orbit, _time, h.Peak * Reactivity, Brightness, _tint);
 
     private void DrawSupernovaShell(DrawingContext dc, Supernova n)
     {
