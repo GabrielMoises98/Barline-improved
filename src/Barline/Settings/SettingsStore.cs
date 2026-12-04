@@ -219,6 +219,106 @@ internal sealed class SettingsStore
         }
     }
 
+    /// <summary>
+    /// Settings that describe this computer rather than how Barline should look: which
+    /// monitor it is on, and which version last ran here. Left out of an import, so
+    /// settings brought from another computer do not point at a monitor this one lacks
+    /// or replay a what's-new.
+    /// </summary>
+    private static readonly HashSet<string> ThisComputerOnly =
+    [
+        nameof(WidgetSettings.DisplayId),
+        nameof(WidgetSettings.DisplayName),
+        nameof(WidgetSettings.LastRunVersion),
+    ];
+
+    /// <summary>Writes the current settings to a file of the user's choosing.</summary>
+    public bool Export(string path, out string message)
+    {
+        try
+        {
+            File.WriteAllText(path, JsonSerializer.Serialize(Current, SerializerOptions));
+            DebugLog.Write($"settings exported to {path}");
+            message = $"Exported to {Path.GetFileName(path)}.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DebugLog.Write($"settings export failed: {ex.Message}");
+            message = "Could not export the settings.";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Takes the settings in an exported file in place of the current ones, keeping what
+    /// belongs to this computer, and tells everything listening.
+    /// </summary>
+    /// <remarks>
+    /// Read the way the settings file itself is read, so an export from an older build
+    /// is folded forward and an out-of-range value is clamped. Applied through
+    /// <see cref="Update"/>, so paid values this build is not licensed for are refused
+    /// as they would be from anywhere else. The current settings object is kept and
+    /// filled in rather than replaced, since everything holds it by reference.
+    /// </remarks>
+    public bool Import(string path, out string message)
+    {
+        WidgetSettings? imported;
+        try
+        {
+            imported = ReadExport(File.ReadAllText(path));
+        }
+        catch (Exception ex)
+        {
+            DebugLog.Write($"settings import failed: {ex.Message}");
+            imported = null;
+        }
+
+        if (imported is null)
+        {
+            message = "That file is not Barline settings.";
+            return false;
+        }
+
+        Update(current => Take(imported, current));
+
+        DebugLog.Write($"settings imported from {path}");
+        message = $"Imported {Path.GetFileName(path)}.";
+        return true;
+    }
+
+    /// <summary>
+    /// Reads an exported file, folded forward and clamped like the settings file itself.
+    /// Null when it is not a settings file: any JSON object would read as "everything
+    /// default", so it has to say which version wrote it.
+    /// </summary>
+    internal static WidgetSettings? ReadExport(string json)
+    {
+        using (var document = JsonDocument.Parse(json))
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty(nameof(WidgetSettings.Version), out _))
+                return null;
+        }
+
+        var settings = JsonSerializer.Deserialize<WidgetSettings>(json, SerializerOptions);
+        settings?.Normalize();
+        return settings;
+    }
+
+    /// <summary>Copies every setting across but those that belong to this computer.</summary>
+    internal static void Take(WidgetSettings from, WidgetSettings into)
+    {
+        foreach (var property in typeof(WidgetSettings).GetProperties())
+        {
+            if (!property.CanRead || property.SetMethod is not { IsPublic: true }) continue;
+            if (property.GetIndexParameters().Length > 0) continue;
+            if (ThisComputerOnly.Contains(property.Name)) continue;
+
+            property.SetValue(into, property.GetValue(from));
+        }
+    }
+
     private void Save()
     {
         try

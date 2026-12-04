@@ -2066,6 +2066,41 @@ internal partial class SettingsWindow : Window
 
         SettingsPathText.Text = $"Settings, presets and lyrics are stored in {root}";
         OpenDataFolderButton.Click += (_, _) => OpenFolder(root, AboutStatus);
+        ExportSettingsButton.Click += (_, _) => ExportSettings();
+        ImportSettingsButton.Click += (_, _) => ImportSettings();
+    }
+
+    private const string SettingsFileFilter = "Barline settings (*.json)|*.json";
+
+    private void ExportSettings()
+    {
+        var picker = new SaveFileDialog
+        {
+            Title = "Export settings",
+            Filter = SettingsFileFilter,
+            FileName = $"Barline settings {DateTime.Now:yyyy-MM-dd}.json",
+        };
+
+        if (picker.ShowDialog(this) != true) return;
+
+        _settings.Export(picker.FileName, out string message);
+        Say(AboutStatus, message);
+    }
+
+    private void ImportSettings()
+    {
+        var picker = new OpenFileDialog
+        {
+            Title = "Import settings",
+            Filter = SettingsFileFilter,
+            CheckFileExists = true,
+        };
+
+        if (picker.ShowDialog(this) != true) return;
+
+        // Every control follows from the settings changing, as it does for the tray menu.
+        _settings.Import(picker.FileName, out string message);
+        Say(AboutStatus, message);
     }
 
     // ---- Display -----------------------------------------------------------
