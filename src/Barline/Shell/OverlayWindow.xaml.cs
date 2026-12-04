@@ -757,19 +757,19 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
         if (artChanged)
         {
-            UpdateLyricArtColor();
+            UpdateAlbumColor();
             ApplyBackground();
             AlbumArtChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
     /// <summary>
-    /// Works out the album art's color for lyrics that take their text or glow color
-    /// from it: the same seed the bars use, made readable against the taskbar the same
-    /// way. Restyles the widget and the panel only when it actually changes. A cover with
-    /// no color gets its gray instead, for the taskbar effects.
+    /// Works out the album art's color and puts it in <see cref="AlbumColor"/>, where the
+    /// lyrics, controls, glows and taskbar effects all read it: the same seed the bars
+    /// use, made readable against the taskbar the same way. Restyles the widget and the
+    /// panel only when it actually changes. A cover with no color gets its gray instead.
     /// </summary>
-    private void UpdateLyricArtColor()
+    private void UpdateAlbumColor()
     {
         Color? color = null;
         var seed = AlbumArtPalette.TryExtractSeed(_track?.AlbumArt);
@@ -779,13 +779,11 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
 
         // Set even when the color stays the same: two colorless covers in a row both have
         // no color, but not the same lightness.
-        LyricsTypography.ArtGray =
-            seed is null && AlbumArtPalette.TryExtractLightness(_track?.AlbumArt) is { } lightness
-                ? ColorMath.FromHsl(0d, 0d, lightness)
-                : null;
+        Color? gray = seed is null && AlbumArtPalette.TryExtractLightness(_track?.AlbumArt) is { } lightness
+            ? ColorMath.FromHsl(0d, 0d, lightness)
+            : null;
 
-        if (color == LyricsTypography.ArtColor) return;
-        LyricsTypography.ArtColor = color;
+        if (!AlbumColor.Set(color, gray)) return;
 
         ApplyLyricAppearance();
         _panel?.RefreshAppearance();
@@ -1108,7 +1106,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         ApplyBarColor();
 
         // So is the lyric's album-art color.
-        UpdateLyricArtColor();
+        UpdateAlbumColor();
     }
 
     // ---- Lyrics ------------------------------------------------------------
@@ -1257,7 +1255,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
     {
         var buttons = new[] { PreviousButton, PlayPauseButton, NextButton };
 
-        if (_settings.Current.ControlsArtColor && LyricsTypography.ArtColor is { } color)
+        if (_settings.Current.ControlsArtColor && AlbumColor.Art is { } color)
         {
             BlendTo(_controlBrush, SolidColorBrush.ColorProperty, color);
             foreach (var button in buttons) button.Foreground = _controlBrush;
@@ -1283,7 +1281,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
     private void ApplyGlows()
     {
         var settings = _settings.Current;
-        var color = LyricsTypography.ArtColor ?? Colors.White;
+        var color = AlbumColor.Art ?? Colors.White;
 
         _glowStrength = settings.GlowStrength / 100d;
         _glowSize = settings.GlowSize;
@@ -1383,7 +1381,7 @@ internal partial class OverlayWindow : Window, IAlbumArtSource
         BackdropCover.Visibility = gradient ? Visibility.Collapsed : Visibility.Visible;
         BackdropCoverOld.Visibility = BackdropCover.Visibility;
 
-        var seed = AlbumArtPalette.TryExtractSeed(_track.AlbumArt) ?? LyricsTypography.ArtColor ?? Colors.Gray;
+        var seed = AlbumArtPalette.TryExtractSeed(_track.AlbumArt) ?? AlbumColor.Art ?? Colors.Gray;
         BlendTo(_backdropBrush, SolidColorBrush.ColorProperty, seed);
 
         if (!ReferenceEquals(_backdropArt, _track.AlbumArt))

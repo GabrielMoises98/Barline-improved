@@ -17,23 +17,8 @@ namespace Barline.Ui;
 /// </remarks>
 internal static class LyricsTypography
 {
-    /// <summary>
-    /// The current album art's color, made readable against the taskbar, or null when
-    /// nothing with art is playing. Set by the widget whenever the art changes; the
-    /// widget and the panel run on the same thread and read it when they restyle.
-    /// </summary>
-    public static Color? ArtColor { get; set; }
-
-    /// <summary>
-    /// The current album art as a gray at its own lightness when it has no color worth
-    /// using (black and white, gray, near-black or near-white), so the taskbar effects
-    /// can draw it in white or silver. Null when the art has a color, and when nothing
-    /// with art is playing. Set alongside <see cref="ArtColor"/>.
-    /// </summary>
-    public static Color? ArtGray { get; set; }
-
     public static Color TextColor(LyricsAppearance appearance) =>
-        appearance.TextColorFromArt && ArtColor is { } art
+        appearance.TextColorFromArt && AlbumColor.Art is { } art
             ? art
             : Parse(appearance.TextColor, Colors.White);
 
@@ -50,7 +35,7 @@ internal static class LyricsTypography
     }
 
     public static Color EffectColor(LyricsAppearance appearance) =>
-        appearance.EffectColorFromArt && ArtColor is { } art
+        appearance.EffectColorFromArt && AlbumColor.Art is { } art
             ? art
             : string.IsNullOrWhiteSpace(appearance.EffectColor)
             ? TextColor(appearance)

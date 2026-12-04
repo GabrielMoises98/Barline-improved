@@ -125,6 +125,9 @@ internal enum SkyStyle
     /// light, with the spectrum glowing along the bottom edge.
     /// </summary>
     Beat,
+
+    /// <summary>The night sky, turning into the beat effect whenever the kick gets fast and heavy.</summary>
+    Blend = 4,
 }
 
 /// <summary>

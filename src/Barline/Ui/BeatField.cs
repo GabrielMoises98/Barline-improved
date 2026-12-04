@@ -15,8 +15,8 @@ namespace Barline.Ui;
 /// Two <see cref="BeatDetector"/>s listen: one to the bass, for the kick, and one to
 /// the top of the spectrum, for hats and snares. Everything that bursts is set off by
 /// one of them; everything that glows follows the levels directly. The colors come from
-/// a <see cref="BeatPalette"/>: the cover's own color when there is one, the color wheel
-/// otherwise.
+/// a <see cref="BeatPalette"/>: the cover's own color when there is one, silver when it
+/// is asked for and there is none, the color wheel when it is not asked for.
 /// </para>
 /// <para>
 /// Flashes are held to three a second whatever the music does, the ceiling WCAG 2.3.1
@@ -98,10 +98,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
     /// <summary>How many bands the spectrum currently has.</summary>
     public Func<int>? BandCount { get; set; }
 
-    /// <summary>
-    /// The color to draw in: the album art's, or its gray for a cover with no color, drawn
-    /// in white or silver. Null when there is no cover, to wheel through every hue.
-    /// </summary>
+    /// <summary>The color to draw in when following the cover: <see cref="AlbumColor.ForEffects"/>.</summary>
     public Func<Color?>? TintSource { get; set; }
 
     /// <summary>Where along the taskbar the bursts start, 0..1 across it; null for the middle.</summary>
@@ -115,7 +112,10 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
     /// <summary>Overall brightness, 0..1.</summary>
     public double Brightness { get; set; } = 0.8d;
 
-    /// <summary>Draw in the cover's own color, rather than wheeling through every hue.</summary>
+    /// <summary>
+    /// Draw in the cover's own color, or silver without one, rather than wheeling through
+    /// every hue.
+    /// </summary>
     public bool Tint { get; set; } = true;
 
     /// <summary>How strongly the bar flashes on the kick, 0..1. Zero turns flashes off.</summary>
@@ -204,7 +204,7 @@ internal sealed class BeatField : FrameworkElement, ITaskbarEffect
         }
 
         UpdateLevels(dt, out double bass, out double treble);
-        _palette.Update(Tint ? TintSource?.Invoke() : null, dt, _energy);
+        _palette.Update(Tint ? TintSource?.Invoke() ?? AlbumColor.ForEffects : null, dt, _energy);
 
         _kick.Sensitivity = Sensitivity;
         _hat.Sensitivity = Sensitivity * 0.8d;

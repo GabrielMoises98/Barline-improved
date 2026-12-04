@@ -41,8 +41,12 @@ internal sealed class StarfieldWindow : Window
     private readonly Starfield _field = new();
     private readonly DispatcherTimer _follow;
 
-    /// <summary>Made the first time the beat effect is chosen, and kept after.</summary>
+    /// <summary>Each made the first time it is chosen, and kept after.</summary>
     private BeatField? _beat;
+    private BlendField? _blend;
+
+    /// <summary>What listens for how heavy the music is, shared by every taskbar's automatic effect.</summary>
+    private static MusicEar? s_ear;
 
     /// <summary>Whichever effect is showing: the window's content.</summary>
     private ITaskbarEffect _effect;
@@ -85,7 +89,7 @@ internal sealed class StarfieldWindow : Window
 
         _field.LevelSource = levels => analyzer.TryGetLevels(levels);
         _field.BandCount = () => analyzer.BandCount;
-        _field.TintSource = () => LyricsTypography.ArtColor;
+        _field.TintSource = () => AlbumColor.ForEffects;
         _field.IsPlaying = media.Current?.IsPlaying == true;
 
         media.TrackChanged += OnTrackChanged;
@@ -131,7 +135,11 @@ internal sealed class StarfieldWindow : Window
         Close();
     }
 
-    private void OnTrackChanged(object? sender, TrackInfo? track) => _effect.IsPlaying = track?.IsPlaying == true;
+    private void OnTrackChanged(object? sender, TrackInfo? track)
+    {
+        if (track is not null) s_ear?.Song($"{track.SourceAppId}|{track.Artist}|{track.Title}");
+        _effect.IsPlaying = track?.IsPlaying == true;
+    }
 
     private void OnTaskbarChanged(object? sender, TaskbarState state) => Refresh(reassert: false);
 
@@ -145,41 +153,79 @@ internal sealed class StarfieldWindow : Window
     {
         var s = _settings.Current;
 
-        _field.Density = s.StarDensity;
-        _field.Reactivity = s.StarReactivity / 100d;
-        _field.Brightness = s.StarBrightness / 100d;
-        _field.ShowConstellations = s.StarConstellations;
-        _field.ShowMeteors = s.StarShootingStars;
-        _field.ShowNebula = s.StarNebula;
-        _field.Tint = s.StarArtTint;
-        _field.ShowSpace = s.StarSpaceObjects;
-        _field.GalaxyCount = s.StarGalaxies;
-        _field.BlackHoleCount = s.StarBlackHoles;
-        _field.PulsarCount = s.StarPulsars;
-        _field.AsteroidCount = s.StarAsteroids;
-        _field.SupernovaRate = s.StarSupernovaRate;
-        _field.CometRate = s.StarCometRate;
-        _field.SatelliteRate = s.StarSatelliteRate;
-        _field.UfoRate = s.StarUfoRate;
+        ConfigureStars(_field, s);
 
         if (s.SkyStyle == SkyStyle.Beat)
         {
-            var beat = _beat ??= CreateBeatField();
-            beat.Reactivity = s.StarReactivity / 100d;
-            beat.Brightness = s.StarBrightness / 100d;
-            beat.Tint = s.StarArtTint;
-            beat.FlashStrength = s.BeatFlash / 100d;
-            beat.Sensitivity = s.BeatSensitivity / 100d;
-            beat.ShowShockwaves = s.BeatShockwaves;
-            beat.SparkAmount = s.BeatSparks / 100d;
-            beat.ShowStreaks = s.BeatStreaks;
-            beat.ShowSpectrum = s.BeatSpectrum;
-            UseEffect(beat);
+            UseEffect(ConfigureBeat(_beat ??= CreateBeatField(), s));
+        }
+        else if (s.SkyStyle == SkyStyle.Blend)
+        {
+            var blend = _blend ??= CreateBlend();
+            ConfigureStars(blend.Stars, s);
+            ConfigureBeat(blend.Beat, s);
+            if (s_ear is not null) s_ear.Sensitivity = s.BeatSensitivity / 100d;
+            blend.Rebase();
+            UseEffect(blend);
         }
         else
         {
             UseEffect(_field);
         }
+    }
+
+    private static BeatField ConfigureBeat(BeatField beat, WidgetSettings s)
+    {
+        beat.Reactivity = s.StarReactivity / 100d;
+        beat.Brightness = s.StarBrightness / 100d;
+        beat.Tint = s.StarArtTint;
+        beat.FlashStrength = s.BeatFlash / 100d;
+        beat.Sensitivity = s.BeatSensitivity / 100d;
+        beat.ShowShockwaves = s.BeatShockwaves;
+        beat.SparkAmount = s.BeatSparks / 100d;
+        beat.ShowStreaks = s.BeatStreaks;
+        beat.ShowSpectrum = s.BeatSpectrum;
+        return beat;
+    }
+
+    private BlendField CreateBlend()
+    {
+        var stars = new Starfield
+        {
+            LevelSource = levels => _analyzer.TryGetLevels(levels),
+            BandCount = () => _analyzer.BandCount,
+            TintSource = () => AlbumColor.ForEffects,
+        };
+
+        // One ear for every taskbar, so all of them mix alike.
+        var ear = s_ear ??= new MusicEar
+        {
+            LevelSource = levels => _analyzer.TryGetLevels(levels),
+            DecibelSource = decibels => _analyzer.TryGetDecibels(decibels),
+            BandCount = () => _analyzer.BandCount,
+        };
+
+        return new BlendField(stars, CreateBeatField(), ear);
+    }
+
+    private static void ConfigureStars(Starfield field, WidgetSettings s)
+    {
+        field.Density = s.StarDensity;
+        field.Reactivity = s.StarReactivity / 100d;
+        field.Brightness = s.StarBrightness / 100d;
+        field.ShowConstellations = s.StarConstellations;
+        field.ShowMeteors = s.StarShootingStars;
+        field.ShowNebula = s.StarNebula;
+        field.Tint = s.StarArtTint;
+        field.ShowSpace = s.StarSpaceObjects;
+        field.GalaxyCount = s.StarGalaxies;
+        field.BlackHoleCount = s.StarBlackHoles;
+        field.PulsarCount = s.StarPulsars;
+        field.AsteroidCount = s.StarAsteroids;
+        field.SupernovaRate = s.StarSupernovaRate;
+        field.CometRate = s.StarCometRate;
+        field.SatelliteRate = s.StarSatelliteRate;
+        field.UfoRate = s.StarUfoRate;
     }
 
     private BeatField CreateBeatField() => new()
@@ -188,8 +234,10 @@ internal sealed class StarfieldWindow : Window
         BandCount = () => _analyzer.BandCount,
         // A cover with no color is drawn in white or silver by its gray; only with no
         // cover at all is there nothing to follow.
-        TintSource = () => LyricsTypography.ArtColor ?? LyricsTypography.ArtGray,
-        OriginSource = WidgetFraction,
+        TintSource = () => AlbumColor.ForEffects,
+
+        // Bursts from the middle of the taskbar, not the widget, which on the main
+        // taskbar sits wherever the lyrics are.
     };
 
     /// <summary>Swaps the effect on show, carrying over whether it is running and whether music is playing.</summary>
@@ -202,22 +250,6 @@ internal sealed class StarfieldWindow : Window
         effect.IsPlaying = _media.Current?.IsPlaying == true;
         Content = effect;
         if (_shown) effect.Start();
-    }
-
-    /// <summary>
-    /// Where the widget's middle is along this taskbar, 0..1 across it, so the beat
-    /// effect's bursts come from the widget. Null on a taskbar the widget is not on, or
-    /// while it is hidden.
-    /// </summary>
-    private double? WidgetFraction()
-    {
-        if (_taskbar != _tracker.TaskbarHandle || !_shown || _placed.Width <= 0) return null;
-
-        var widget = _widget.WidgetHandle;
-        if (widget == IntPtr.Zero || !IsWindowVisible(widget) || !GetWindowRect(widget, out var rect)) return null;
-
-        double middle = (rect.Left + rect.Right) / 2d;
-        return Math.Clamp((middle - _placed.Left) / _placed.Width, 0d, 1d);
     }
 
     /// <summary>

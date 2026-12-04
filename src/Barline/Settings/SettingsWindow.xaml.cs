@@ -197,6 +197,7 @@ internal partial class SettingsWindow : Window
         SkySpaceToggle.Unchecked += (_, _) => { Mutate(s => s.StarSpaceObjects = false); SkySpaceRows.Visibility = Visibility.Collapsed; };
         SkyStarsOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Stars);
         SkyBeatOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Beat);
+        SkyBlendOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Blend);
         BeatShockwavesToggle.Checked += (_, _) => Mutate(s => s.BeatShockwaves = true);
         BeatShockwavesToggle.Unchecked += (_, _) => Mutate(s => s.BeatShockwaves = false);
         BeatStreaksToggle.Checked += (_, _) => Mutate(s => s.BeatStreaks = true);
@@ -757,8 +758,12 @@ internal partial class SettingsWindow : Window
             SetSlider(SkyCometsSlider, current.StarCometRate);
             SetSlider(SkySatellitesSlider, current.StarSatelliteRate);
             SetSlider(SkyUfosSlider, current.StarUfoRate);
-            if (current.SkyStyle == SkyStyle.Beat) SkyBeatOption.IsChecked = true;
-            else SkyStarsOption.IsChecked = true;
+            (current.SkyStyle switch
+            {
+                SkyStyle.Beat => SkyBeatOption,
+                SkyStyle.Blend => SkyBlendOption,
+                _ => SkyStarsOption,
+            }).IsChecked = true;
             ShowSkyStyle(current.SkyStyle);
             SetSlider(BeatFlashSlider, current.BeatFlash);
             SetSlider(BeatSensitivitySlider, current.BeatSensitivity);
@@ -974,8 +979,9 @@ internal partial class SettingsWindow : Window
     /// <summary>Shows the rows that belong to the chosen taskbar effect, and hides the other's.</summary>
     private void ShowSkyStyle(SkyStyle style)
     {
-        StarRows.Visibility = style == SkyStyle.Stars ? Visibility.Visible : Visibility.Collapsed;
-        BeatRows.Visibility = style == SkyStyle.Beat ? Visibility.Visible : Visibility.Collapsed;
+        StarRows.Visibility = style is SkyStyle.Stars or SkyStyle.Blend ? Visibility.Visible : Visibility.Collapsed;
+        // Blend shows both, so it takes both sets of settings.
+        BeatRows.Visibility = style is SkyStyle.Beat or SkyStyle.Blend ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnBackgroundChosen(WidgetBackground background)

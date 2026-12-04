@@ -7,7 +7,7 @@ namespace Barline.Ui;
 /// itself, the way the night sky does: its saturation kept, its lightness lifted only as
 /// far as it needs to glow, and its hue moved by a few degrees at most. A colorless
 /// cover, given as a gray, is drawn in white or silver by its own lightness, the way the
-/// night sky's stars go white. Only with no cover at all does it wheel through vivid hues.
+/// night sky's stars go white. Only when not given a color at all does it wheel through vivid hues.
 /// </summary>
 /// <remarks>
 /// Everything drawn asks for a color by hue and by a lightness that says what it is: the

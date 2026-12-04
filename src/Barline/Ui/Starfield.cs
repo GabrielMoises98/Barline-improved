@@ -127,7 +127,7 @@ internal sealed partial class Starfield : FrameworkElement, ITaskbarEffect
     /// <summary>How many bands the spectrum currently has.</summary>
     public Func<int>? BandCount { get; set; }
 
-    /// <summary>The color to tint toward, usually the album art's; null for plain white.</summary>
+    /// <summary>The color to tint toward when following the cover: <see cref="AlbumColor.ForEffects"/>; null for plain white.</summary>
     public Func<Color?>? TintSource { get; set; }
 
     public bool IsPlaying { get; set; }

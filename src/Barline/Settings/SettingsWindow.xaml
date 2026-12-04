@@ -1253,17 +1253,11 @@
                     </Grid>
                     <StackPanel x:Name="SkyRows">
                     <Border Style="{StaticResource RowDivider}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource CardLabel}" Text="Style" />
-                            <TextBlock Style="{StaticResource CardDescription}"
-                                       Text="A night sky that drifts with the music, or a light show that hits with the beat." />
-                        </StackPanel>
-                        <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource CardLabel}" Text="Style" />
+                        <TextBlock Style="{StaticResource CardDescription}"
+                                   Text="A night sky that drifts with the music, a light show that hits with the beat, or Blend: the night sky, turning into the light show when the kick gets fast and heavy." />
+                        <Border Style="{StaticResource SegmentGroup}" Margin="0,10,0,0" HorizontalAlignment="Stretch">
                             <UniformGrid Rows="1">
                                 <RadioButton x:Name="SkyStarsOption"
                                              GroupName="SkyStyle"
@@ -1273,9 +1267,13 @@
                                              GroupName="SkyStyle"
                                              Style="{StaticResource SegmentOption}"
                                              Content="Beat" />
+                                <RadioButton x:Name="SkyBlendOption"
+                                             GroupName="SkyStyle"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Blend" />
                             </UniformGrid>
                         </Border>
-                    </Grid>
+                    </StackPanel>
                     <Border Style="{StaticResource RowDivider}" />
                     <Grid>
                         <Grid.ColumnDefinitions>

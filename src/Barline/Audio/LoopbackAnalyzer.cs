@@ -343,6 +343,18 @@ internal sealed class LoopbackAnalyzer : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Copies the band levels in decibels, unscaled. False when capture is unavailable
+    /// or the mix has gone silent.
+    /// </summary>
+    public bool TryGetDecibels(Span<double> destination)
+    {
+        if (!IsRunning || _sinceData.Elapsed > SilenceTimeout) return false;
+
+        _processor.CopyDecibelsTo(destination);
+        return true;
+    }
+
     private void DisposeCapture()
     {
         if (_capture is not null)

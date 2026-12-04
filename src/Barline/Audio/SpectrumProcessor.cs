@@ -313,6 +313,21 @@ internal sealed class SpectrumProcessor
         }
     }
 
+    /// <summary>
+    /// Copies the most recent band levels in decibels, before they are scaled against the
+    /// loudest band. What the tempo is told from: scaled, a heavy kick that is itself the
+    /// loudest band sits pinned at the top and barely moves.
+    /// </summary>
+    public void CopyDecibelsTo(Span<double> destination)
+    {
+        lock (_gate)
+        {
+            int n = Math.Min(destination.Length, _bandCount);
+            for (int i = 0; i < n; i++)
+                destination[i] = _decibels[i];
+        }
+    }
+
     /// <summary>The most recent band levels in decibels, before scaling. For tests.</summary>
     internal double[] Decibels()
     {
