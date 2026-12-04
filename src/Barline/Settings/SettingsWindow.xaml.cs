@@ -198,6 +198,8 @@ internal partial class SettingsWindow : Window
         SkyStarsOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Stars);
         SkyBeatOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Beat);
         SkyBlendOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Blend);
+        BlendSpaceOption.Checked += (_, _) => OnBlendBackdropChosen(BlendBackdrop.Space);
+        BlendOceanOption.Checked += (_, _) => OnBlendBackdropChosen(BlendBackdrop.Ocean);
         BeatShockwavesToggle.Checked += (_, _) => Mutate(s => s.BeatShockwaves = true);
         BeatShockwavesToggle.Unchecked += (_, _) => Mutate(s => s.BeatShockwaves = false);
         BeatStreaksToggle.Checked += (_, _) => Mutate(s => s.BeatStreaks = true);
@@ -764,7 +766,8 @@ internal partial class SettingsWindow : Window
                 SkyStyle.Blend => SkyBlendOption,
                 _ => SkyStarsOption,
             }).IsChecked = true;
-            ShowSkyStyle(current.SkyStyle);
+            (current.BlendBackdrop == BlendBackdrop.Ocean ? BlendOceanOption : BlendSpaceOption).IsChecked = true;
+            ShowSkyStyle(current.SkyStyle, current.BlendBackdrop);
             SetSlider(BeatFlashSlider, current.BeatFlash);
             SetSlider(BeatSensitivitySlider, current.BeatSensitivity);
             SetSlider(BeatSparksSlider, current.BeatSparks);
@@ -973,14 +976,28 @@ internal partial class SettingsWindow : Window
         if (_syncing) return;
 
         Mutate(s => s.SkyStyle = style);
-        ShowSkyStyle(style);
+        ShowSkyStyle(style, _settings.Current.BlendBackdrop);
+    }
+
+    private void OnBlendBackdropChosen(BlendBackdrop backdrop)
+    {
+        if (_syncing) return;
+
+        Mutate(s => s.BlendBackdrop = backdrop);
+        ShowSkyStyle(_settings.Current.SkyStyle, backdrop);
     }
 
     /// <summary>Shows the rows that belong to the chosen taskbar effect, and hides the other's.</summary>
-    private void ShowSkyStyle(SkyStyle style)
+    private void ShowSkyStyle(SkyStyle style, BlendBackdrop backdrop)
     {
-        StarRows.Visibility = style is SkyStyle.Stars or SkyStyle.Blend ? Visibility.Visible : Visibility.Collapsed;
-        // Blend shows both, so it takes both sets of settings.
+        bool blend = style == SkyStyle.Blend;
+        BlendBackdropRow.Visibility = blend ? Visibility.Visible : Visibility.Collapsed;
+
+        // The Star settings are the night sky's own, so the sea does without them.
+        bool sky = style == SkyStyle.Stars || (blend && backdrop == BlendBackdrop.Space);
+        StarRows.Visibility = sky ? Visibility.Visible : Visibility.Collapsed;
+
+        // Blend shows the beat effect too, so it takes its settings as well.
         BeatRows.Visibility = style is SkyStyle.Beat or SkyStyle.Blend ? Visibility.Visible : Visibility.Collapsed;
     }
 

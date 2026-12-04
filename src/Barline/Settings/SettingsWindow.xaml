@@ -1274,6 +1274,32 @@
                             </UniformGrid>
                         </Border>
                     </StackPanel>
+                    <StackPanel x:Name="BlendBackdropRow">
+                    <Border Style="{StaticResource RowDivider}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardLabel}" Text="Backdrop" />
+                            <TextBlock Style="{StaticResource CardDescription}"
+                                       Text="What the light show blends over: the night sky, or the deep sea, with glowing plankton, jellyfish and kelp." />
+                        </StackPanel>
+                        <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+                            <UniformGrid Rows="1">
+                                <RadioButton x:Name="BlendSpaceOption"
+                                             GroupName="BlendBackdrop"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Space" />
+                                <RadioButton x:Name="BlendOceanOption"
+                                             GroupName="BlendBackdrop"
+                                             Style="{StaticResource SegmentOption}"
+                                             Content="Ocean" />
+                            </UniformGrid>
+                        </Border>
+                    </Grid>
+                    </StackPanel>
                     <Border Style="{StaticResource RowDivider}" />
                     <Grid>
                         <Grid.ColumnDefinitions>

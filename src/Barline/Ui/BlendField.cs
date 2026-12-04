@@ -6,8 +6,9 @@ using Barline.Audio;
 namespace Barline.Ui;
 
 /// <summary>
-/// The night sky and the beat effect mixed by the music: the sky always, with the beat
-/// effect blended in over it as far as the music is heavy.
+/// A backdrop and the beat effect mixed by the music: the backdrop always, with the beat
+/// effect blended in over it as far as the music is heavy. The backdrop is the night sky
+/// or the deep sea, picked in settings.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,14 +20,14 @@ namespace Barline.Ui;
 /// <para>
 /// The mix is made by turning each effect's own brightness, reactivity and flash up and
 /// down rather than its opacity, so both still draw straight to the window with no
-/// layer in between: calm music shows the sky with only a whisper of the beat effect;
-/// heavy music brings the beat effect up full and dims the sky a little behind it. The
-/// beat effect is stopped altogether while there is none of it to show.
+/// layer in between: calm music shows the backdrop with only a whisper of the beat
+/// effect; heavy music brings the beat effect up full and dims the backdrop a little
+/// behind it. The beat effect is stopped altogether while there is none of it to show.
 /// </para>
 /// </remarks>
 internal sealed class BlendField : Grid, ITaskbarEffect
 {
-    /// <summary>How far the sky dims with the beat effect fully in.</summary>
+    /// <summary>How far the backdrop dims with the beat effect fully in.</summary>
     private const double SkyDim = 0.45d;
 
     private readonly MusicEar _ear;
@@ -37,15 +38,15 @@ internal sealed class BlendField : Grid, ITaskbarEffect
     // Each effect's own settings, which the mix scales down from.
     private double _skyBrightness, _beatBrightness, _beatReactivity, _beatFlash;
 
-    public BlendField(Starfield stars, BeatField beat, MusicEar ear)
+    public BlendField(IBackdropEffect backdrop, BeatField beat, MusicEar ear)
     {
         _ear = ear;
         IsHitTestVisible = false;
-        Stars = stars;
+        Backdrop = backdrop;
         Beat = beat;
 
         Beat.Visibility = Visibility.Collapsed;
-        Children.Add(Stars);
+        Children.Add(Shown(backdrop));
         Children.Add(Beat);
         Rebase();
     }
@@ -56,16 +57,38 @@ internal sealed class BlendField : Grid, ITaskbarEffect
     /// </summary>
     public void Rebase()
     {
-        _skyBrightness = Stars.Brightness;
+        _skyBrightness = Backdrop.Brightness;
         _beatBrightness = Beat.Brightness;
         _beatReactivity = Beat.Reactivity;
         _beatFlash = Beat.FlashStrength;
         Apply();
     }
 
-    public Starfield Stars { get; }
+    /// <summary>What the beat effect is mixed over: the night sky or the deep sea.</summary>
+    public IBackdropEffect Backdrop { get; private set; }
 
     public BeatField Beat { get; }
+
+    /// <summary>
+    /// Puts another backdrop behind the beat effect, carrying over whether it is running
+    /// and whether music is playing. Call <see cref="Rebase"/> once its settings are on it.
+    /// </summary>
+    public void UseBackdrop(IBackdropEffect backdrop)
+    {
+        if (ReferenceEquals(backdrop, Backdrop)) return;
+
+        Backdrop.Stop();
+
+        // Behind the beat effect, where the old one was.
+        Children.RemoveAt(0);
+        Children.Insert(0, Shown(backdrop));
+        Backdrop = backdrop;
+        backdrop.IsPlaying = _playing;
+        if (_running) backdrop.Start();
+    }
+
+    private static UIElement Shown(IBackdropEffect backdrop) =>
+        backdrop as UIElement ?? throw new ArgumentException("A backdrop has to be something that can be shown.", nameof(backdrop));
 
     public bool IsPlaying
     {
@@ -74,7 +97,7 @@ internal sealed class BlendField : Grid, ITaskbarEffect
         {
             _playing = value;
             _ear.IsPlaying = value;
-            Stars.IsPlaying = value;
+            Backdrop.IsPlaying = value;
             Beat.IsPlaying = value;
         }
     }
@@ -84,7 +107,7 @@ internal sealed class BlendField : Grid, ITaskbarEffect
         if (_running) return;
         _running = true;
         _lastFrame = TimeSpan.Zero;
-        Stars.Start();
+        Backdrop.Start();
         if (_mix > 0d) Beat.Start();
         CompositionTarget.Rendering += OnRendering;
     }
@@ -94,7 +117,7 @@ internal sealed class BlendField : Grid, ITaskbarEffect
         if (!_running) return;
         _running = false;
         CompositionTarget.Rendering -= OnRendering;
-        Stars.Stop();
+        Backdrop.Stop();
         Beat.Stop();
     }
 
@@ -116,7 +139,7 @@ internal sealed class BlendField : Grid, ITaskbarEffect
     /// <summary>Puts the mix on the two effects, starting the beat effect when any of it shows.</summary>
     private void Apply()
     {
-        Stars.Brightness = _skyBrightness * (1d - (SkyDim * _mix));
+        Backdrop.Brightness = _skyBrightness * (1d - (SkyDim * _mix));
         Beat.Brightness = _beatBrightness * _mix;
         Beat.Reactivity = _beatReactivity * (0.4d + (0.6d * _mix));
         Beat.FlashStrength = _beatFlash * _mix * _mix;

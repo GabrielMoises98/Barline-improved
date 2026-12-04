@@ -45,6 +45,10 @@ internal sealed class StarfieldWindow : Window
     private BeatField? _beat;
     private BlendField? _blend;
 
+    /// <summary>The blend's two backdrops, each made the first time it is chosen.</summary>
+    private Starfield? _blendSky;
+    private OceanField? _blendOcean;
+
     /// <summary>What listens for how heavy the music is, shared by every taskbar's automatic effect.</summary>
     private static MusicEar? s_ear;
 
@@ -161,8 +165,12 @@ internal sealed class StarfieldWindow : Window
         }
         else if (s.SkyStyle == SkyStyle.Blend)
         {
-            var blend = _blend ??= CreateBlend();
-            ConfigureStars(blend.Stars, s);
+            IBackdropEffect backdrop = s.BlendBackdrop == BlendBackdrop.Ocean
+                ? ConfigureOcean(_blendOcean ??= CreateOcean(), s)
+                : ConfigureStars(_blendSky ??= CreateSky(), s);
+
+            var blend = _blend ??= CreateBlend(backdrop);
+            blend.UseBackdrop(backdrop);
             ConfigureBeat(blend.Beat, s);
             if (s_ear is not null) s_ear.Sensitivity = s.BeatSensitivity / 100d;
             blend.Rebase();
@@ -188,15 +196,8 @@ internal sealed class StarfieldWindow : Window
         return beat;
     }
 
-    private BlendField CreateBlend()
+    private BlendField CreateBlend(IBackdropEffect backdrop)
     {
-        var stars = new Starfield
-        {
-            LevelSource = levels => _analyzer.TryGetLevels(levels),
-            BandCount = () => _analyzer.BandCount,
-            TintSource = () => AlbumColor.ForEffects,
-        };
-
         // One ear for every taskbar, so all of them mix alike.
         var ear = s_ear ??= new MusicEar
         {
@@ -205,10 +206,33 @@ internal sealed class StarfieldWindow : Window
             BandCount = () => _analyzer.BandCount,
         };
 
-        return new BlendField(stars, CreateBeatField(), ear);
+        return new BlendField(backdrop, CreateBeatField(), ear);
     }
 
-    private static void ConfigureStars(Starfield field, WidgetSettings s)
+    private Starfield CreateSky() => new()
+    {
+        LevelSource = levels => _analyzer.TryGetLevels(levels),
+        BandCount = () => _analyzer.BandCount,
+        TintSource = () => AlbumColor.ForEffects,
+    };
+
+    private OceanField CreateOcean() => new()
+    {
+        LevelSource = levels => _analyzer.TryGetLevels(levels),
+        BandCount = () => _analyzer.BandCount,
+        TintSource = () => AlbumColor.ForEffects,
+    };
+
+    /// <summary>The sea has no settings of its own yet: it takes the ones every effect shares.</summary>
+    private static OceanField ConfigureOcean(OceanField ocean, WidgetSettings s)
+    {
+        ocean.Reactivity = s.StarReactivity / 100d;
+        ocean.Brightness = s.StarBrightness / 100d;
+        ocean.Tint = s.StarArtTint;
+        return ocean;
+    }
+
+    private static Starfield ConfigureStars(Starfield field, WidgetSettings s)
     {
         field.Density = s.StarDensity;
         field.Reactivity = s.StarReactivity / 100d;
@@ -226,6 +250,7 @@ internal sealed class StarfieldWindow : Window
         field.CometRate = s.StarCometRate;
         field.SatelliteRate = s.StarSatelliteRate;
         field.UfoRate = s.StarUfoRate;
+        return field;
     }
 
     private BeatField CreateBeatField() => new()

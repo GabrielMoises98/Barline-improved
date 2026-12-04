@@ -55,6 +55,39 @@ public class TaskbarEffectSettingsTests
     }
 
     [Fact]
+    public void Blend_keeps_the_night_sky_behind_it_until_told_otherwise()
+    {
+        Assert.Equal(BlendBackdrop.Space, new WidgetSettings().BlendBackdrop);
+    }
+
+    [Fact]
+    public void The_ocean_backdrop_survives_a_round_trip_through_the_file()
+    {
+        var settings = new WidgetSettings { SkyStyle = SkyStyle.Blend, BlendBackdrop = BlendBackdrop.Ocean };
+
+        string json = JsonSerializer.Serialize(settings, Options);
+        var read = JsonSerializer.Deserialize<WidgetSettings>(json, Options)!;
+        read.Normalize();
+
+        Assert.Contains("\"BlendBackdrop\":\"Ocean\"", json);
+        Assert.Equal(SkyStyle.Blend, read.SkyStyle);
+        Assert.Equal(BlendBackdrop.Ocean, read.BlendBackdrop);
+    }
+
+    [Fact]
+    public void An_unknown_backdrop_falls_back_to_the_night_sky()
+    {
+        var fromFile = JsonSerializer.Deserialize<WidgetSettings>("{\"BlendBackdrop\":\"Lava\"}", Options)!;
+        fromFile.Normalize();
+
+        var outOfRange = new WidgetSettings { BlendBackdrop = (BlendBackdrop)42 };
+        outOfRange.Normalize();
+
+        Assert.Equal(BlendBackdrop.Space, fromFile.BlendBackdrop);
+        Assert.Equal(BlendBackdrop.Space, outOfRange.BlendBackdrop);
+    }
+
+    [Fact]
     public void Beat_amounts_are_clamped()
     {
         var settings = new WidgetSettings { BeatFlash = 250, BeatSensitivity = -5, BeatSparks = 101 };

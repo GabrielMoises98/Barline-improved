@@ -19,7 +19,7 @@ namespace Barline.Ui;
 /// nothing is playing the frame rate drops to a slow twinkle.
 /// </para>
 /// </remarks>
-internal sealed partial class Starfield : FrameworkElement, ITaskbarEffect
+internal sealed partial class Starfield : FrameworkElement, IBackdropEffect
 {
     private sealed class Star
     {

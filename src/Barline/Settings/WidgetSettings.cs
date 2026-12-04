@@ -130,6 +130,16 @@ internal enum SkyStyle
     Blend = 4,
 }
 
+/// <summary>What <see cref="SkyStyle.Blend"/> mixes the beat effect over.</summary>
+internal enum BlendBackdrop
+{
+    /// <summary>The night sky, with all of the Star settings.</summary>
+    Space,
+
+    /// <summary>The deep sea: glowing plankton, jellyfish, a passing shoal, bubbles and kelp.</summary>
+    Ocean,
+}
+
 /// <summary>
 /// User settings, persisted as JSON. A plain mutable model: it is the shape of the
 /// file, and later the backing object for the settings window.
@@ -443,6 +453,12 @@ internal sealed class WidgetSettings
     /// </summary>
     public SkyStyle SkyStyle { get; set; } = SkyStyle.Stars;
 
+    /// <summary>
+    /// What Blend mixes the beat effect over. The Star settings apply only to the night
+    /// sky; the sea takes reactivity, brightness and the cover's color.
+    /// </summary>
+    public BlendBackdrop BlendBackdrop { get; set; } = BlendBackdrop.Space;
+
     /// <summary>How strongly the taskbar flashes on the kick, as a percentage. Zero turns flashes off.</summary>
     public int BeatFlash { get; set; } = 50;
 
@@ -668,6 +684,7 @@ internal sealed class WidgetSettings
         StarSatelliteRate = Math.Clamp(StarSatelliteRate, MinStarSatelliteRate, MaxStarSatelliteRate);
         StarUfoRate = Math.Clamp(StarUfoRate, MinStarUfoRate, MaxStarUfoRate);
         if (!Enum.IsDefined(SkyStyle)) SkyStyle = SkyStyle.Stars;
+        if (!Enum.IsDefined(BlendBackdrop)) BlendBackdrop = BlendBackdrop.Space;
         BeatFlash = Math.Clamp(BeatFlash, MinBeatFlash, MaxBeatFlash);
         BeatSensitivity = Math.Clamp(BeatSensitivity, MinBeatSensitivity, MaxBeatSensitivity);
         BeatSparks = Math.Clamp(BeatSparks, MinBeatSparks, MaxBeatSparks);
