@@ -11,10 +11,10 @@ namespace Barline.Ui;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The other backdrop <see cref="BlendField"/> can mix the beat effect over, alongside
-/// the night sky. Like the sky it draws nothing but light, so the icons still read
-/// through it, and it lays the spectrum along the taskbar from bass on the left to
-/// treble on the right.
+/// Shown on its own as the Ocean style, or as the backdrop <see cref="BlendField"/> mixes
+/// the beat effect over in place of the night sky. Like the sky it draws nothing but
+/// light, so the icons still read through it, and it lays the spectrum along the taskbar
+/// from bass on the left to treble on the right.
 /// </para>
 /// <para>
 /// Drawn from scratch each frame in <see cref="OnRender"/>, at thirty frames a second
@@ -162,7 +162,7 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
     private double _bass, _bassAverage, _beat, _previousBeat, _treble;
     private double _time, _sinceDraw, _sinceRipple = double.MaxValue, _bubbleBudget;
     private Color _tint = Colors.White;
-    private double _tintHue;
+    private double _tintR = 255d, _tintG = 255d, _tintB = 255d, _tintHue;
     private bool _plain = true;
 
     /// <summary>The sea's own colors turned to the cover's hue, for the tint they were turned for.</summary>
@@ -190,14 +190,17 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
     /// <summary>How many bands the spectrum currently has.</summary>
     public Func<int>? BandCount { get; set; }
 
-    /// <summary>The color to lean toward when following the cover: <see cref="AlbumColor.ForEffects"/>; null for the sea's own.</summary>
+    /// <summary>
+    /// The color to turn toward when following the cover: <see cref="AlbumColor.ForEffects"/>.
+    /// The silver-white it gives for a colorless cover, or for none, leaves the sea its own colors.
+    /// </summary>
     public Func<Color?>? TintSource { get; set; }
 
     public bool IsPlaying { get; set; }
 
-    private int _density = 6;
+    private int _density = 6, _jellyCount = 3, _kelpCount = 3, _shaftCount = 4;
 
-    /// <summary>Specks of plankton per 100 logical pixels.</summary>
+    /// <summary>Specks of plankton per 100 logical pixels. Zero for none.</summary>
     public int Density
     {
         get => _density;
@@ -205,9 +208,51 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
         {
             if (_density == value) return;
             _density = value;
-            Populate();
+            PopulateMotes();
         }
     }
+
+    /// <summary>Jellyfish hanging in the empty stretches. Zero for none.</summary>
+    public int JellyCount
+    {
+        get => _jellyCount;
+        set
+        {
+            if (_jellyCount == value) return;
+            _jellyCount = value;
+            PopulateJellies();
+        }
+    }
+
+    /// <summary>Clumps of kelp along the bottom edge. Zero for none.</summary>
+    public int KelpCount
+    {
+        get => _kelpCount;
+        set
+        {
+            if (_kelpCount == value) return;
+            _kelpCount = value;
+            PopulateKelp();
+        }
+    }
+
+    /// <summary>Shafts of light falling in from the surface. Zero for none.</summary>
+    public int ShaftCount
+    {
+        get => _shaftCount;
+        set
+        {
+            if (_shaftCount == value) return;
+            _shaftCount = value;
+            PopulateShafts();
+        }
+    }
+
+    /// <summary>
+    /// How lively the bubbles are, 0..1: one half is the sea's own trickle, one twice it.
+    /// Zero for none, the strings the kelp lets go on the kick included.
+    /// </summary>
+    public double BubbleAmount { get; set; } = 0.5d;
 
     /// <summary>How much the music moves the sea, 0..1.</summary>
     public double Reactivity { get; set; } = 0.7d;
@@ -261,6 +306,9 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
 
         InvalidateVisual();
     }
+
+    /// <summary>The cover's color as the sea has eased to it so far. For the tests.</summary>
+    internal Color CurrentTint => _tint;
 
     /// <summary>Moves everything on by <paramref name="dt"/> seconds. Called every frame, and by the tests directly.</summary>
     internal void Update(double dt)
@@ -332,9 +380,18 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
         Color target = Tint && TintSource?.Invoke() is { } color ? color : Colors.White;
         double k = Ease(dt, 0.5d);
 
-        static byte Step(byte from, byte to, double k) => (byte)Math.Round(from + ((to - from) * k));
+        // Eased in floating point: in whole steps, a frame's share of the last few shades
+        // rounds to nothing, and the tint would stop short of the cover's color.
+        static double Step(double from, byte to, double k)
+        {
+            double next = from + ((to - from) * k);
+            return Math.Abs(to - next) < 0.5d ? to : next;
+        }
 
-        _tint = Color.FromRgb(Step(_tint.R, target.R, k), Step(_tint.G, target.G, k), Step(_tint.B, target.B, k));
+        _tintR = Step(_tintR, target.R, k);
+        _tintG = Step(_tintG, target.G, k);
+        _tintB = Step(_tintB, target.B, k);
+        _tint = Color.FromRgb((byte)Math.Round(_tintR), (byte)Math.Round(_tintG), (byte)Math.Round(_tintB));
 
         // White, or the silver of a colorless cover, leaves the sea its own colors.
         var (hue, saturation, _) = ColorMath.ToHsl(_tint);
@@ -386,7 +443,7 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
         foreach (var jelly in _jellies) jelly.Wait = Math.Min(jelly.Wait, Next(0d, 0.15d));
 
         // And now and then the kelp lets go a string of bubbles.
-        if (_blades.Count > 0 && _random.NextDouble() < 0.5d * Reactivity)
+        if (_blades.Count > 0 && _random.NextDouble() < Math.Clamp(BubbleAmount, 0d, 1d) * Reactivity)
         {
             var blade = _blades[_random.Next(_blades.Count)];
             int count = _random.Next(2, 5);
@@ -535,7 +592,8 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
         }
 
         // A steady trickle, livelier while the top end is busy.
-        _bubbleBudget += dt * (IsPlaying ? 0.35d + (Reactivity * _treble * 2.5d) : 0.12d);
+        double lively = Math.Clamp(BubbleAmount, 0d, 1d) * 2d;
+        _bubbleBudget += dt * lively * (IsPlaying ? 0.35d + (Reactivity * _treble * 2.5d) : 0.12d);
         while (_bubbleBudget >= 1d)
         {
             _bubbleBudget -= 1d;
@@ -662,10 +720,21 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
 
     private void Populate()
     {
+        _bubbles.Clear();
+        _ripples.Clear();
+
+        PopulateMotes();
+        PopulateShafts();
+        PopulateKelp();
+        PopulateJellies();
+    }
+
+    private void PopulateMotes()
+    {
         double width = ActualWidth, height = ActualHeight;
+        _motes.Clear();
         if (width <= 0 || height <= 0) return;
 
-        _motes.Clear();
         int count = (int)Math.Round(width / 100d * _density);
         for (int i = 0; i < count; i++)
         {
@@ -686,30 +755,35 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
                 Hue = RandomMoteHue(),
             });
         }
+    }
 
+    /// <summary>Shafts of light spread evenly along the taskbar, each a little off its mark.</summary>
+    private void PopulateShafts()
+    {
+        double width = ActualWidth;
         _rays.Clear();
-        int rays = Math.Max(2, (int)(width / 420d));
-        for (int i = 0; i < rays; i++)
+        if (width <= 0) return;
+
+        for (int i = 0; i < _shaftCount; i++)
         {
             _rays.Add(new Ray
             {
-                X = (i + Next(0.2d, 0.8d)) * width / rays,
+                X = (i + Next(0.2d, 0.8d)) * width / _shaftCount,
                 Width = Next(20d, 46d),
                 Phase = Next(0d, Math.Tau),
             });
         }
+    }
 
+    /// <summary>Kelp in clumps along the bottom, in the empty stretches so it never grows over an icon.</summary>
+    private void PopulateKelp()
+    {
+        double width = ActualWidth, height = ActualHeight;
         _blades.Clear();
-        _jellies.Clear();
-        _bubbles.Clear();
-        _ripples.Clear();
         if (width < 400d || height < 20d) return;
 
-        // Kelp in clumps along the bottom, and the jellyfish above, both in the empty
-        // stretches so neither hangs over an icon.
         var taken = new List<double>();
-        int clumps = Math.Max(2, (int)(width / 500d));
-        for (int c = 0; c < clumps; c++)
+        for (int c = 0; c < _kelpCount; c++)
         {
             double at = EmptySpot(24d, taken, 60d);
             int blades = _random.Next(2, 5);
@@ -724,12 +798,19 @@ internal sealed class OceanField : FrameworkElement, IBackdropEffect
                 });
             }
         }
+    }
+
+    /// <summary>The jellyfish, hanging in the empty stretches so none of them sits over an icon.</summary>
+    private void PopulateJellies()
+    {
+        double width = ActualWidth, height = ActualHeight;
+        _jellies.Clear();
+        if (width < 400d || height < 20d) return;
 
         double size = Math.Clamp(height * 0.19d, 6d, 11d);
         double lowest = Math.Max(4d, height - (size * 0.95d) - (size * 1.9d) - 3d);
-        int jellies = Math.Clamp((int)(width / 600d), 1, 4);
         var spaced = new List<double>();
-        for (int i = 0; i < jellies; i++)
+        for (int i = 0; i < _jellyCount; i++)
         {
             double y = Next(Math.Min(4d, lowest), lowest);
             double x = EmptySpot(size * 3d, spaced, 90d);

@@ -183,8 +183,8 @@ internal partial class SettingsWindow : Window
         SongChangeToggle.Unchecked += (_, _) => Mutate(s => s.SongChangeAnimation = false);
         PeaksToggle.Checked += (_, _) => { Mutate(s => s.VisualizerPeaks = true); PreviewBars.ShowPeaks = true; };
         PeaksToggle.Unchecked += (_, _) => { Mutate(s => s.VisualizerPeaks = false); PreviewBars.ShowPeaks = false; };
-        SkyToggle.Checked += (_, _) => { Mutate(s => s.StarfieldEnabled = true); SkyRows.Visibility = Visibility.Visible; };
-        SkyToggle.Unchecked += (_, _) => { Mutate(s => s.StarfieldEnabled = false); SkyRows.Visibility = Visibility.Collapsed; };
+        SkyToggle.Checked += (_, _) => OnSkySwitched(on: true);
+        SkyToggle.Unchecked += (_, _) => OnSkySwitched(on: false);
         SkyConstellationsToggle.Checked += (_, _) => Mutate(s => s.StarConstellations = true);
         SkyConstellationsToggle.Unchecked += (_, _) => Mutate(s => s.StarConstellations = false);
         SkyMeteorsToggle.Checked += (_, _) => Mutate(s => s.StarShootingStars = true);
@@ -195,9 +195,8 @@ internal partial class SettingsWindow : Window
         SkyTintToggle.Unchecked += (_, _) => Mutate(s => s.StarArtTint = false);
         SkySpaceToggle.Checked += (_, _) => { Mutate(s => s.StarSpaceObjects = true); SkySpaceRows.Visibility = Visibility.Visible; };
         SkySpaceToggle.Unchecked += (_, _) => { Mutate(s => s.StarSpaceObjects = false); SkySpaceRows.Visibility = Visibility.Collapsed; };
-        SkyStarsOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Stars);
-        SkyBeatOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Beat);
-        SkyBlendOption.Checked += (_, _) => OnSkyStyleChosen(SkyStyle.Blend);
+        foreach (var (label, _) in SkyChoices) SkyStylePicker.Items.Add(label);
+        SkyStylePicker.SelectionChanged += (_, _) => OnSkyChoicePicked();
         BlendSpaceOption.Checked += (_, _) => OnBlendBackdropChosen(BlendBackdrop.Space);
         BlendOceanOption.Checked += (_, _) => OnBlendBackdropChosen(BlendBackdrop.Ocean);
         BeatShockwavesToggle.Checked += (_, _) => Mutate(s => s.BeatShockwaves = true);
@@ -370,6 +369,48 @@ internal partial class SettingsWindow : Window
                 SkyUfosSlider, SkyUfosText,
                 WidgetSettings.MinStarUfoRate, WidgetSettings.MaxStarUfoRate, 1d,
                 value => Mutate(s => s.StarUfoRate = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}/10m");
+
+            ConfigureAppearanceSlider(
+                OceanPlanktonSlider, OceanPlanktonText,
+                WidgetSettings.MinOceanPlankton, WidgetSettings.MaxOceanPlankton, 1d,
+                value => Mutate(s => s.OceanPlankton = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                OceanJellyfishSlider, OceanJellyfishText,
+                WidgetSettings.MinOceanJellyfish, WidgetSettings.MaxOceanJellyfish, 1d,
+                value => Mutate(s => s.OceanJellyfish = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                OceanKelpSlider, OceanKelpText,
+                WidgetSettings.MinOceanKelp, WidgetSettings.MaxOceanKelp, 1d,
+                value => Mutate(s => s.OceanKelp = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                OceanBubblesSlider, OceanBubblesText,
+                WidgetSettings.MinOceanBubbles, WidgetSettings.MaxOceanBubbles, 5d,
+                value => Mutate(s => s.OceanBubbles = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}%");
+
+            ConfigureAppearanceSlider(
+                OceanLightShaftsSlider, OceanLightShaftsText,
+                WidgetSettings.MinOceanLightShafts, WidgetSettings.MaxOceanLightShafts, 1d,
+                value => Mutate(s => s.OceanLightShafts = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}");
+
+            ConfigureAppearanceSlider(
+                OceanShoalsSlider, OceanShoalsText,
+                WidgetSettings.MinOceanShoalRate, WidgetSettings.MaxOceanShoalRate, 1d,
+                value => Mutate(s => s.OceanShoalRate = (int)Math.Round(value)),
+                value => value == 0 ? "off" : $"{value:F0}/10m");
+
+            ConfigureAppearanceSlider(
+                OceanMantasSlider, OceanMantasText,
+                WidgetSettings.MinOceanMantaRate, WidgetSettings.MaxOceanMantaRate, 1d,
+                value => Mutate(s => s.OceanMantaRate = (int)Math.Round(value)),
                 value => value == 0 ? "off" : $"{value:F0}/10m");
 
             ConfigureAppearanceSlider(
@@ -760,12 +801,14 @@ internal partial class SettingsWindow : Window
             SetSlider(SkyCometsSlider, current.StarCometRate);
             SetSlider(SkySatellitesSlider, current.StarSatelliteRate);
             SetSlider(SkyUfosSlider, current.StarUfoRate);
-            (current.SkyStyle switch
-            {
-                SkyStyle.Beat => SkyBeatOption,
-                SkyStyle.Blend => SkyBlendOption,
-                _ => SkyStarsOption,
-            }).IsChecked = true;
+            SetSlider(OceanPlanktonSlider, current.OceanPlankton);
+            SetSlider(OceanJellyfishSlider, current.OceanJellyfish);
+            SetSlider(OceanKelpSlider, current.OceanKelp);
+            SetSlider(OceanBubblesSlider, current.OceanBubbles);
+            SetSlider(OceanLightShaftsSlider, current.OceanLightShafts);
+            SetSlider(OceanShoalsSlider, current.OceanShoalRate);
+            SetSlider(OceanMantasSlider, current.OceanMantaRate);
+            SkyStylePicker.SelectedIndex = SkyChoiceIndex(current.StarfieldEnabled, current.SkyStyle);
             (current.BlendBackdrop == BlendBackdrop.Ocean ? BlendOceanOption : BlendSpaceOption).IsChecked = true;
             ShowSkyStyle(current.SkyStyle, current.BlendBackdrop);
             SetSlider(BeatFlashSlider, current.BeatFlash);
@@ -971,12 +1014,51 @@ internal partial class SettingsWindow : Window
         Mutate(s => s.VisualizerPlacement = placement);
     }
 
-    private void OnSkyStyleChosen(SkyStyle style)
+    /// <summary>The Style picker's choices, in order: off, then each effect.</summary>
+    private static readonly (string Label, SkyStyle? Style)[] SkyChoices =
+    [
+        ("Off", null),
+        ("Night sky", SkyStyle.Stars),
+        ("Beat", SkyStyle.Beat),
+        ("Blend", SkyStyle.Blend),
+        ("Ocean", SkyStyle.Ocean),
+    ];
+
+    /// <summary>Where the picker shows a setting: Off while the effect is switched off, else its style.</summary>
+    private static int SkyChoiceIndex(bool enabled, SkyStyle style)
     {
-        if (_syncing) return;
+        if (!enabled) return 0;
+
+        int index = Array.FindIndex(SkyChoices, choice => choice.Style == style);
+        return index < 0 ? 1 : index;
+    }
+
+    /// <summary>
+    /// Off in the picker is the card's switch turned off, and any effect turns it back on;
+    /// the switch keeps the picker in step the other way, in <see cref="OnSkySwitched"/>.
+    /// </summary>
+    private void OnSkyChoicePicked()
+    {
+        if (_syncing || SkyStylePicker.SelectedIndex < 0) return;
+
+        if (SkyChoices[SkyStylePicker.SelectedIndex].Style is not { } style)
+        {
+            SkyToggle.IsChecked = false;
+            return;
+        }
 
         Mutate(s => s.SkyStyle = style);
         ShowSkyStyle(style, _settings.Current.BlendBackdrop);
+        SkyToggle.IsChecked = true;
+    }
+
+    private void OnSkySwitched(bool on)
+    {
+        Mutate(s => s.StarfieldEnabled = on);
+        SkyRows.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+
+        // Off, or back to the effect it was on before.
+        WithoutFeedback(() => SkyStylePicker.SelectedIndex = SkyChoiceIndex(on, _settings.Current.SkyStyle));
     }
 
     private void OnBlendBackdropChosen(BlendBackdrop backdrop)
@@ -993,9 +1075,13 @@ internal partial class SettingsWindow : Window
         bool blend = style == SkyStyle.Blend;
         BlendBackdropRow.Visibility = blend ? Visibility.Visible : Visibility.Collapsed;
 
-        // The Star settings are the night sky's own, so the sea does without them.
+        // The Star settings are the night sky's own and the Ocean ones the sea's, whether
+        // it shows on its own or behind the light show.
         bool sky = style == SkyStyle.Stars || (blend && backdrop == BlendBackdrop.Space);
         StarRows.Visibility = sky ? Visibility.Visible : Visibility.Collapsed;
+
+        bool sea = style == SkyStyle.Ocean || (blend && backdrop == BlendBackdrop.Ocean);
+        OceanRows.Visibility = sea ? Visibility.Visible : Visibility.Collapsed;
 
         // Blend shows the beat effect too, so it takes its settings as well.
         BeatRows.Visibility = style is SkyStyle.Beat or SkyStyle.Blend ? Visibility.Visible : Visibility.Collapsed;

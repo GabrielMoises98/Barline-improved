@@ -73,6 +73,61 @@ public sealed class OceanFieldTests
     }
 
     [Fact]
+    public void Zero_turns_each_thing_off()
+    {
+        OnSta(() =>
+        {
+            var sea = new Sea();
+            sea.Field.Density = 0;
+            sea.Field.JellyCount = 0;
+            sea.Field.KelpCount = 0;
+            sea.Field.ShaftCount = 0;
+            sea.Field.BubbleAmount = 0d;
+            sea.Field.ShoalRate = 0d;
+            sea.Field.MantaRate = 0d;
+            sea.Run(8d);
+
+            Assert.Equal(0d, Light(sea.Render()));
+        });
+    }
+
+    [Fact]
+    public void More_of_everything_is_more_light()
+    {
+        OnSta(() =>
+        {
+            var some = new Sea();
+            some.Run(4d);
+
+            var more = new Sea();
+            more.Field.Density = 12;
+            more.Field.JellyCount = 6;
+            more.Field.KelpCount = 8;
+            more.Field.ShaftCount = 10;
+            more.Run(4d);
+
+            Assert.True(Light(more.Render()) > Light(some.Render()));
+        });
+    }
+
+    [Fact]
+    public void The_tint_arrives_at_the_covers_color_rather_than_stopping_short()
+    {
+        OnSta(() =>
+        {
+            var cover = Color.FromRgb(200, 100, 50);
+            var sea = new Sea();
+            sea.Field.Tint = true;
+            sea.Field.TintSource = () => cover;
+
+            // Ten easing times: in whole steps it stalled a dozen shades short.
+            sea.Run(5d);
+
+            Assert.Equal(cover, sea.Field.CurrentTint);
+        });
+    }
+
+    [Fact]
     public void Blend_swaps_its_backdrop_and_carries_the_music_over()
     {
         OnSta(() =>

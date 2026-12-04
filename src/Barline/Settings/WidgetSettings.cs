@@ -128,6 +128,9 @@ internal enum SkyStyle
 
     /// <summary>The night sky, turning into the beat effect whenever the kick gets fast and heavy.</summary>
     Blend = 4,
+
+    /// <summary>The deep sea on its own: glowing plankton, jellyfish, a passing shoal, bubbles and kelp.</summary>
+    Ocean = 5,
 }
 
 /// <summary>What <see cref="SkyStyle.Blend"/> mixes the beat effect over.</summary>
@@ -136,7 +139,7 @@ internal enum BlendBackdrop
     /// <summary>The night sky, with all of the Star settings.</summary>
     Space,
 
-    /// <summary>The deep sea: glowing plankton, jellyfish, a passing shoal, bubbles and kelp.</summary>
+    /// <summary>The deep sea, with all of the Ocean settings.</summary>
     Ocean,
 }
 
@@ -448,16 +451,63 @@ internal sealed class WidgetSettings
 
     /// <summary>
     /// Which effect the taskbar shows. Reactivity, brightness and the cover's color apply
-    /// to both; the rest of the Star settings only to the night sky, and the Beat ones only
-    /// to the beat effect.
+    /// to all of them; the rest of the Star settings only to the night sky, the Ocean ones
+    /// only to the sea, and the Beat ones only to the beat effect.
     /// </summary>
     public SkyStyle SkyStyle { get; set; } = SkyStyle.Stars;
 
     /// <summary>
-    /// What Blend mixes the beat effect over. The Star settings apply only to the night
-    /// sky; the sea takes reactivity, brightness and the cover's color.
+    /// What Blend mixes the beat effect over: the night sky, with the Star settings, or the
+    /// sea, with the Ocean ones.
     /// </summary>
     public BlendBackdrop BlendBackdrop { get; set; } = BlendBackdrop.Space;
+
+    // ---- The deep sea ------------------------------------------------------
+    //
+    // For Ocean, and for Blend over the ocean. Zero turns each one off. The defaults are
+    // the amounts the sea was first drawn with, on a 1920-pixel taskbar.
+
+    /// <summary>Specks of glowing plankton per 100 logical pixels.</summary>
+    public int OceanPlankton { get; set; } = 6;
+
+    public const int MinOceanPlankton = 0;
+    public const int MaxOceanPlankton = 15;
+
+    /// <summary>Jellyfish hanging in the empty stretches of the taskbar.</summary>
+    public int OceanJellyfish { get; set; } = 3;
+
+    public const int MinOceanJellyfish = 0;
+    public const int MaxOceanJellyfish = 6;
+
+    /// <summary>Clumps of kelp along the bottom edge.</summary>
+    public int OceanKelp { get; set; } = 3;
+
+    public const int MinOceanKelp = 0;
+    public const int MaxOceanKelp = 8;
+
+    /// <summary>How lively the trickle of bubbles is, as a percentage.</summary>
+    public int OceanBubbles { get; set; } = 50;
+
+    public const int MinOceanBubbles = 0;
+    public const int MaxOceanBubbles = 100;
+
+    /// <summary>Shafts of light falling in from the surface.</summary>
+    public int OceanLightShafts { get; set; } = 4;
+
+    public const int MinOceanLightShafts = 0;
+    public const int MaxOceanLightShafts = 10;
+
+    /// <summary>Shoals per 10 minutes.</summary>
+    public int OceanShoalRate { get; set; } = 14;
+
+    public const int MinOceanShoalRate = 0;
+    public const int MaxOceanShoalRate = 30;
+
+    /// <summary>Manta rays per 10 minutes.</summary>
+    public int OceanMantaRate { get; set; } = 3;
+
+    public const int MinOceanMantaRate = 0;
+    public const int MaxOceanMantaRate = 15;
 
     /// <summary>How strongly the taskbar flashes on the kick, as a percentage. Zero turns flashes off.</summary>
     public int BeatFlash { get; set; } = 50;
@@ -685,6 +735,13 @@ internal sealed class WidgetSettings
         StarUfoRate = Math.Clamp(StarUfoRate, MinStarUfoRate, MaxStarUfoRate);
         if (!Enum.IsDefined(SkyStyle)) SkyStyle = SkyStyle.Stars;
         if (!Enum.IsDefined(BlendBackdrop)) BlendBackdrop = BlendBackdrop.Space;
+        OceanPlankton = Math.Clamp(OceanPlankton, MinOceanPlankton, MaxOceanPlankton);
+        OceanJellyfish = Math.Clamp(OceanJellyfish, MinOceanJellyfish, MaxOceanJellyfish);
+        OceanKelp = Math.Clamp(OceanKelp, MinOceanKelp, MaxOceanKelp);
+        OceanBubbles = Math.Clamp(OceanBubbles, MinOceanBubbles, MaxOceanBubbles);
+        OceanLightShafts = Math.Clamp(OceanLightShafts, MinOceanLightShafts, MaxOceanLightShafts);
+        OceanShoalRate = Math.Clamp(OceanShoalRate, MinOceanShoalRate, MaxOceanShoalRate);
+        OceanMantaRate = Math.Clamp(OceanMantaRate, MinOceanMantaRate, MaxOceanMantaRate);
         BeatFlash = Math.Clamp(BeatFlash, MinBeatFlash, MaxBeatFlash);
         BeatSensitivity = Math.Clamp(BeatSensitivity, MinBeatSensitivity, MaxBeatSensitivity);
         BeatSparks = Math.Clamp(BeatSparks, MinBeatSparks, MaxBeatSparks);
